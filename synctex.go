@@ -250,11 +250,21 @@ func inverse(r syncReq) (any, error) {
 	defer s.mu.Unlock()
 	dir := filepath.Dir(r.Main)
 	texDir := strings.ToLower(filepath.Clean(texRoot()))
+	pre := preambleFiles(r.Main) // logo, nền trang... vẽ từ file khai báo
 	ok := map[int]bool{}
 	for t := range s.inputs {
 		f := s.file(t, dir, r.Main)
-		if e := strings.ToLower(filepath.Ext(f)); e == ".tex" && !strings.HasPrefix(strings.ToLower(f), texDir) {
+		if e := strings.ToLower(filepath.Ext(f)); e == ".tex" && !strings.HasPrefix(strings.ToLower(f), texDir) && !pre[strings.ToLower(f)] {
 			ok[t] = true
+		}
+	}
+	// Khung trang, đầu trang, chân trang đều mang dòng của file chính lúc sang trang:
+	// chỉ chọn chúng khi quanh đó không có nội dung nào khác.
+	frame := rec{tag: -1}
+	for _, k := range s.recs {
+		if k.page == r.Page {
+			frame = k
+			break
 		}
 	}
 	best, bd := -1, math.MaxFloat64
@@ -284,7 +294,11 @@ func inverse(r syncReq) (any, error) {
 				dy = k.y - 9 - r.Y
 			}
 		}
-		if d := dx + dy*8; d < bd {
+		d := dx + dy*8
+		if k.tag == frame.tag && k.line == frame.line {
+			d += 200
+		}
+		if d < bd {
 			best, bd = i, d
 		}
 	}
@@ -293,4 +307,33 @@ func inverse(r syncReq) (any, error) {
 	}
 	k := s.recs[best]
 	return M{"file": s.file(k.tag, dir, r.Main), "line": k.line}, nil
+}
+
+func preambleFiles(main string) map[string]bool {
+	out := map[string]bool{}
+	t, err := readText(main)
+	if err != nil {
+		return out
+	}
+	head, _, found := strings.Cut(t.Text, "\\begin{document}")
+	if !found {
+		return out
+	}
+	dir := filepath.Dir(main)
+	var add func(text string)
+	add = func(text string) {
+		for _, l := range strings.Split(text, "\n") {
+			for _, m := range reInput.FindAllStringSubmatch(stripComment(l), -1) {
+				p := resolve(dir, m[1])
+				if k := strings.ToLower(filepath.Clean(p)); p != "" && !out[k] {
+					out[k] = true
+					if f, err := readText(p); err == nil {
+						add(f.Text)
+					}
+				}
+			}
+		}
+	}
+	add(head)
+	return out
 }
