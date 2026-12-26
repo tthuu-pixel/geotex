@@ -1,0 +1,60 @@
+# Đẩy lên main: đóng gói, chạy thử trên Windows. Số trong phien-ban.txt chưa phát hành thì đăng lên Releases.
+name: Đóng gói GeoTex
+on:
+  push:
+    branches: [main, kiem-tra]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: dong-goi
+jobs:
+  dong-goi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis binutils-mingw-w64-x86-64
+      - run: npm ci && dong-goi/dong-goi.sh
+      - name: Bản giả 9.9.9 để thử tự cập nhật
+        run: |
+          mkdir -p ra/thu && cp phien-ban.txt /tmp/v && echo 9.9.9 > phien-ban.txt
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui" -o ra/thu/GeoTex.exe .
+          cp /tmp/v phien-ban.txt
+          jq --arg h "$(sha256sum ra/thu/GeoTex.exe | cut -d' ' -f1)" '.version="9.9.9"|.exe.sha256=$h' ra/phien-ban.json > ra/thu/phien-ban.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ra
+          path: |
+            ra/*.exe
+            ra/*.json
+            ra/*.md
+            ra/thu/*
+  thu:
+    needs: dong-goi
+    runs-on: windows-latest
+    env: { PYTHONUTF8: '1' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: ra, path: ra }
+      - run: pip install -q playwright
+      - run: python tests/thu-windows.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: anh-thu, path: anh-thu }
+  phat-hanh:
+    needs: thu
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: ra, path: ra }
+      - run: |
+          V=$(jq -r .version ra/phien-ban.json)
+          if gh release view "v$V" >/dev/null 2>&1; then echo "Bản $V đã phát hành, chỉ đóng gói thử."; exit 0; fi
+          gh release create "v$V" --target "$GITHUB_SHA" --title "GeoTex $V" --notes-file ra/ghi-chu.md "ra/GeoTex-Setup-$V.exe" ra/GeoTex.exe ra/phien-ban.json

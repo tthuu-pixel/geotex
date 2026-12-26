@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>GeoTex</title><link rel="stylesheet" href="app.css"></head>
+<body>
+<nav id="menu"></nav>
+<div id="tools"></div>
+<main id="body">
+  <div id="strip"></div>
+  <aside id="side"><div id="sidehd">Structure</div><div id="sidebox"></div></aside>
+  <div class="split v" data-var="--side" data-dir="1"></div>
+  <section id="mid">
+    <div id="tabs"></div>
+    <div id="banner" hidden></div>
+    <div id="ed"></div>
+    <div id="edstat"><span id="stLine"></span><span id="stCol"></span><span id="stIns">INSERT</span></div>
+    <div class="split h" data-var="--log" data-dir="-1"></div>
+    <div id="out"><div id="outtabs"><button data-out="msg" class="on">Messages</button><button data-out="logp">Log</button><button data-out="prev">Preview</button><button data-out="found">Search Results</button><button id="outx" title="Close"></button></div>
+      <div id="outbox"><pre id="msg" class="pane"></pre><div id="logp" class="pane" hidden><div id="errs"></div><pre id="log"></pre></div><div id="prev" class="pane" hidden></div><div id="found" class="pane" hidden></div></div></div>
+  </section>
+  <div class="split v" data-var="--pdf" data-dir="-1"></div>
+  <section id="pdfbox"><div id="pdfbar"></div><div id="pdf" tabindex="0"></div><div id="pdfstat"></div></section>
+</main>
+<footer id="status"></footer>
+<div id="modal" hidden></div>
+<script type="module" src="app.js"></script>
+</body></html>

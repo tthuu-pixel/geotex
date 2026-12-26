@@ -1,0 +1,7 @@
+GeoTex
+
+Bo LaTeX trong thu muc tex duoc rut gon tu TeX Live 2026 (https://tug.org/texlive),
+lay qua ban dong goi TinyTeX (https://github.com/rstudio/tinytex-releases).
+Tung goi giu nguyen giay phep cua tac gia (LPPL, GPL, OFL...), ma nguon va tai lieu tren https://ctan.org.
+Phan them rieng cua GeoTex: tex/texmf-var/tex/latex/geotex.
+Giao dien dung CodeMirror (MIT), PDF.js (Apache 2.0), go-webview2 (MIT).

@@ -1,0 +1,21 @@
+1 ICON "dong-goi/icon.ico"
+1 24 "dong-goi/app.manifest"
+1 VERSIONINFO
+FILEVERSION @SO@
+PRODUCTVERSION @SO@
+BEGIN
+BLOCK "StringFileInfo"
+BEGIN
+BLOCK "040904B0"
+BEGIN
+VALUE "FileDescription","GeoTex"
+VALUE "ProductName","GeoTex"
+VALUE "FileVersion","@VER@"
+VALUE "ProductVersion","@VER@"
+END
+END
+BLOCK "VarFileInfo"
+BEGIN
+VALUE "Translation",0x409,1200
+END
+END

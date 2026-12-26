@@ -1,0 +1,11 @@
+\section{Phương trình bậc hai}
+\begin{khung}
+Giải phương trình $x^2-5x+6=0$. Ta có $\Delta=25-24=1>0$ nên phương trình có hai nghiệm $x_1=3$, $x_2=2$.
+\end{khung}
+\begin{center}
+\begin{tikzpicture}[scale=1,line join=round,line cap=round]
+	\coordinate (A) at (0,3); \coordinate (B) at (-2,0); \coordinate (C) at (3,0);
+	\draw (A)--(B)--(C)--cycle;
+	\foreach \x/\g in {A/90,B/180,C/0} \draw[fill=black] (\x) circle (.03)+(\g:.3) node{$\x$};
+\end{tikzpicture}
+\end{center}
