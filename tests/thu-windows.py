@@ -17,7 +17,9 @@ assert app.exists(), 'bộ cài không tạo ra GeoTex.exe'
 http.server.SimpleHTTPRequestHandler.log_message = lambda *a: None
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 8899), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(ra / 'thu')))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-env = {**os.environ, 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS': '--remote-debugging-port=9333', 'GEOTEX_FEED': 'http://127.0.0.1:8899/'}
+# chạy bằng quyền quản trị thì WebView2 bỏ qua biến môi trường, phải khai trong registry
+subprocess.run(['reg', 'add', r'HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments', '/v', 'GeoTex.exe', '/d', '--remote-debugging-port=9333 --remote-allow-origins=*', '/f'], check=True)
+env = {**os.environ, 'GEOTEX_FEED': 'http://127.0.0.1:8899/'}
 subprocess.Popen([str(app), str(main)], env=env)
 
 def chup(ten):
