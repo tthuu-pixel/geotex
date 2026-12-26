@@ -99,10 +99,10 @@ const build = tryDo(async (mode, sel) => {
   if (!(await saveAll())) return
   await pickMain()
   if (!main) return say('Chưa có file chính. Mở file có \\documentclass, hoặc dùng Options > Root Document.', true)
-  let done = false; busy = true; bar(); const t0 = Date.now(), tick = setInterval(async () => { const p = await api('poll', {files: {}}).catch(() => 0); if (!done && p) say(`Đang dựng ${mode === 'quick' ? 'phần đang soạn' : base(main)}... ${p.pages ? 'trang ' + p.pages + ', ' : ''}${Math.round((Date.now() - t0) / 1000)} giây`) }, 500)
+  let done = false; const free = () => { if (!done) { done = true; busy = false; clearInterval(tick); bar() } }; busy = true; bar(); const t0 = Date.now(), tick = setInterval(async () => { const p = await api('poll', {files: {}}).catch(() => 0); if (!done && p) say(`Đang dựng ${mode === 'quick' ? 'phần đang soạn' : base(main)}... ${p.pages ? 'trang ' + p.pages + ', ' : ''}${Math.round((Date.now() - t0) / 1000)} giây`) }, 500)
   say('Đang dựng...'); const eng = cfg.engine ? base(cfg.engine) : 'pdflatex.exe', put = (...x) => $('#msg').replaceChildren(...x); put(`Process started: ${eng} -synctex=1 -interaction=nonstopmode "${base(main).replace(/\.tex$/i, '')}".tex\n\n`)
   try {
-    const r = await api('compile', {main, file: cur?.path || main, mode, engine: cfg.engine, sel: sel || ''}); done = true; clearInterval(tick); const old = result; if (mode !== 'preview') result = {...r, main}
+    const r = await api('compile', {main, file: cur?.path || main, mode, engine: cfg.engine, sel: sel || ''}); free(); const old = result; if (mode !== 'preview') result = {...r, main}
     const e = r.messages.filter(m => m.kind === 'error').length, s = (r.ms / 1000).toFixed(1).replace('.', ',') + ' giây'
     if (mode === 'preview') { await drawPreview(r); result = old; say(r.ok ? 'Xem thử xong, ' + s + '.' : 'Đoạn này chưa chạy được: ' + (r.messages[0]?.hint || r.messages[0]?.text || ''), !r.ok); return }
     msgs(); $('#log').textContent = r.log
@@ -111,7 +111,7 @@ const build = tryDo(async (mode, sel) => {
     else say(`${e ? 'Đã ra PDF nhưng còn ' + e + ' lỗi' : 'Dựng xong'}, ${s}${r.runs > 1 ? ', ' + r.runs + ' lượt' : ''}${r.quick ? ', chỉ phần đang soạn' : ''}.` + (r.imported.length ? ' Đã lấy thêm gói: ' + r.imported.join(', ') + '.' : ''), !!e)
     if (e) { B.classList.remove('noout'); outTab('logp') }
     if (r.ok) { B.classList.remove('nopdf'); await showPdf(r.pdf); toPdf(true) }
-  } finally { busy = false; clearInterval(tick); bar(); tree() }
+  } finally { free(); tree() }
 })
 const stop = () => busy && api('stop')
 function msgs() { const m = result?.messages || [], o = {error: 0, warning: 1, box: 2}, name = {error: 'error', warning: 'warning', box: 'bad box'}

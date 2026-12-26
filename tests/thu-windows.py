@@ -66,6 +66,7 @@ with sync_playwright() as p:
     pg.evaluate("()=>_t.view.dispatch({changes:{from:_t.view.state.doc.length,insert:'\\n\\\\lenhsai'}})")
     pg.keyboard.press('F6'); cho('1 lỗi'); assert 'lenhsai' in pg.inner_text('#errs'); pg.screenshot(path=str(anh / 'bao-loi.png'))
     pg.keyboard.press('Control+z'); pg.keyboard.press('F5'); cho('Dựng xong')
+    pg.keyboard.press('F6'); cho('Đang dựng'); cho('Dựng xong')  # bấm liền tay, không được bỏ qua phím
     # tự cập nhật: để lại phần chưa lưu, phải còn sau khi mở lại
     pg.keyboard.press('Control+n'); pg.keyboard.type('chua luu 123'); pg.wait_for_timeout(300)
     pg.wait_for_function("!document.querySelector('#stUp').hidden", timeout=15000)
