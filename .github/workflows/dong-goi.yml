@@ -46,6 +46,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: anh-thu, path: anh-thu }
+      - name: Lưu ảnh chụp vào nhánh anh-thu
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/a" && cp anh-thu/* "$RUNNER_TEMP/a/" && cd "$RUNNER_TEMP/a"
+          git init -q && git checkout -q -b anh-thu && git add -A
+          git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Ảnh chạy thử $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" anh-thu
   phat-hanh:
     needs: thu
     if: github.ref == 'refs/heads/main'

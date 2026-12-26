@@ -34,6 +34,10 @@ def noi(p):
         except Exception as e: loi = e
         time.sleep(1)
     chup('khong-mo-duoc.png')
+    for c in ("Get-Process | ? {$_.ProcessName -match 'GeoTex|webview|edge'} | select Id,ProcessName,MainWindowTitle | ft -auto | out-string -width 200",
+              "Get-ItemProperty 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\*' | select name,pv | ft -auto | out-string",
+              "gci $env:APPDATA\\GeoTex,$env:LOCALAPPDATA\\GeoTex -recurse -depth 3 -ea 0 | select -first 30 FullName | ft -auto | out-string -width 200"):
+        print(subprocess.run(['powershell', '-NoProfile', '-Command', c], capture_output=True, text=True, errors='replace').stdout)
     sys.exit(f'không nối được vào cửa sổ GeoTex: {loi}')
 
 with sync_playwright() as p:
