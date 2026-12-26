@@ -47,11 +47,12 @@ with sync_playwright() as p:
     loi = []
     pg.on('pageerror', lambda e: loi.append(str(e)))
     cho = lambda s, t=90000: pg.wait_for_function('s=>new RegExp(s).test(document.querySelector("#stMsg").textContent)', arg=s, timeout=t)
+    trang = lambda n: pg.wait_for_function('n=>_t.pdf.pages.length===n&&document.querySelector("#pdf canvas")', arg=n, timeout=20000)
     pg.wait_for_function('_t.cur', timeout=15000)
     print('đã mở:', pg.evaluate('_t.cur.path'))
     pg.evaluate('_t.view.focus()'); pg.keyboard.press('F5'); cho('Dựng xong')
     print(pg.inner_text('#stMsg'))
-    assert pg.evaluate('_t.pdf.pages.length') == 2
+    trang(2)
     pg.evaluate('p=>_t.open(p)', str(main.parent / 'data' / 'Bài 2.tex')); pg.wait_for_timeout(500)
     pg.evaluate('()=>{const v=_t.view,l=v.state.doc.line(2);v.dispatch({selection:{anchor:l.from+3}});v.focus()}')
     pg.keyboard.press('F7'); pg.wait_for_timeout(700)
@@ -61,7 +62,7 @@ with sync_playwright() as p:
     print('PDF về bài:', r); assert r['file'].endswith('Bài 2.tex')
     chup('cua-so.png'); pg.screenshot(path=str(anh / 'giao-dien.png'))
     print('font:', pg.evaluate("[document.fonts.check('13px Consolas'),document.fonts.check('12px \"Segoe UI\"'),devicePixelRatio]"))
-    pg.keyboard.press('Shift+F6'); cho('chỉ phần đang soạn'); assert pg.evaluate('_t.pdf.pages.length') == 1
+    pg.keyboard.press('Shift+F6'); cho('chỉ phần đang soạn'); trang(1)
     pg.evaluate("()=>_t.view.dispatch({changes:{from:_t.view.state.doc.length,insert:'\\n\\\\lenhsai'}})")
     pg.keyboard.press('F6'); cho('1 lỗi'); assert 'lenhsai' in pg.inner_text('#errs'); pg.screenshot(path=str(anh / 'bao-loi.png'))
     pg.keyboard.press('Control+z'); pg.keyboard.press('F5'); cho('Dựng xong')

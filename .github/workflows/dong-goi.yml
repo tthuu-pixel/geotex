@@ -50,6 +50,7 @@ jobs:
         if: always()
         shell: bash
         run: |
+          ls anh-thu/* >/dev/null 2>&1 || exit 0
           mkdir -p "$RUNNER_TEMP/a" && cp anh-thu/* "$RUNNER_TEMP/a/" && cd "$RUNNER_TEMP/a"
           git init -q && git checkout -q -b anh-thu && git add -A
           git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Ảnh chạy thử $GITHUB_SHA"
