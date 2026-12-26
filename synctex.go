@@ -267,6 +267,10 @@ func inverse(r syncReq) (any, error) {
 			break
 		}
 	}
+	framePen := 0.0 // sang trang ngay giữa bài: dòng đó cũng là nội dung thật
+	if same(s.file(frame.tag, dir, r.Main), r.Main) {
+		framePen = 200
+	}
 	best, bd := -1, math.MaxFloat64
 	for i, k := range s.recs {
 		if k.page != r.Page || !ok[k.tag] || k.kind == '[' || k.kind == 'v' {
@@ -296,7 +300,7 @@ func inverse(r syncReq) (any, error) {
 		}
 		d := dx + dy*8
 		if k.tag == frame.tag && k.line == frame.line {
-			d += 200
+			d += framePen
 		}
 		if d < bd {
 			best, bd = i, d
