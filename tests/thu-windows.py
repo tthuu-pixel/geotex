@@ -77,6 +77,11 @@ with sync_playwright() as p:
     dai.write_text('\\documentclass[12pt]{article}\n\\usepackage[utf8]{vietnam}\n\\usepackage{amsmath,tikz}\n\\AddToHook{shipout/background}{\\begin{tikzpicture}[remember picture,overlay]\\fill[red] (current page.north west) rectangle ([yshift=-1cm]current page.north east);\\end{tikzpicture}}\n\\begin{document}\n' + ''.join(f'\\input{{data/Bài {i}}}\n\\clearpage\n' for i in range(1, 9)) + '\\end{document}\n', encoding='utf-8')
     pg.evaluate('p=>_t.open(p)', str(dai)); pg.wait_for_timeout(800); pg.evaluate('_t.view.focus()')
     pg.keyboard.press('F5'); cho('Bản đủ đã xong, ', 240000); print(pg.inner_text('#stMsg'), pg.inner_text('#msg').strip().splitlines()[-2:]); trang(16)
+    # giữ Ctrl rê chuột vào \\input thì thành liên kết, bấm vào thì mở file
+    pg.evaluate("()=>{const v=_t.view,l=v.state.doc.line(8);v.dispatch({selection:{anchor:0}});v.scrollDOM.scrollTop=0}")
+    x = pg.evaluate("()=>{const v=_t.view,l=v.state.doc.line(8),c=v.coordsAtPos(l.from+14);return [c.left+2,(c.top+c.bottom)/2]}")
+    pg.mouse.move(*x); pg.keyboard.down('Control'); pg.wait_for_selector('.cm-filelink', timeout=5000); print('liên kết:', pg.inner_text('.cm-filelink')); pg.screenshot(path=str(anh / 'lien-ket.png'))
+    pg.mouse.click(*x); pg.keyboard.up('Control'); pg.wait_for_function("_t.cur.name==='Bài 2.tex'", timeout=8000)
     b3 = str(sach / 'data' / 'Bài 3.tex')
     for lan in (1, 2):
         pg.evaluate('p=>_t.open(p)', b3); pg.wait_for_timeout(500)

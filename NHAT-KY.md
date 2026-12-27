@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## 1.0.5
+
+- Giữ Ctrl và rê chuột vào `\input{...}` thì tên file đổi màu, có gạch dưới; bấm vào là mở file đó.
+
 ## 1.0.4
 
 - Biểu tượng mới: chữ TeX, chữ E vàng, chữ X hai nét đan nhau.

@@ -26,14 +26,20 @@ const setBm = StateEffect.define(), bmMark = new class extends GutterMarker { to
 const bmField = StateField.define({create: () => RangeSet.empty, update(v, tr) { v = v.map(tr.changes); for (const e of tr.effects) if (e.is(setBm)) { const at = e.value; let has = false; v.between(at, at, () => { has = true }); v = v.update(has ? {filter: f => f !== at} : {add: [bmMark.range(at)]}) } return v }})
 const numC = new Compartment, nums = () => cfg.nums ? lineNumbers() : []
 const wrapC = new Compartment
+// Giữ Ctrl và rê chuột vào \input{...}: tên file đổi màu, gạch dưới, bấm vào thì mở
+const setLink = StateEffect.define(), linkField = StateField.define({create: () => Decoration.none, update(v, tr) { v = tr.docChanged ? Decoration.none : v; for (const e of tr.effects) if (e.is(setLink)) v = e.value ? Decoration.set([Decoration.mark({class: 'cm-filelink', attributes: {title: 'Ctrl+bấm để mở ' + e.value.name}}).range(e.value.from, e.value.to)]) : Decoration.none; return v }, provide: f => EditorView.decorations.from(f)})
+let mouse = null, linkAt = null
+const linkUnder = (v, x, y) => { const p = v.posAtCoords({x, y}); if (p == null) return null; const f = inputRange(p); if (!f) return null; const a = v.coordsAtPos(p, 1), b = v.coordsAtPos(p, -1), near = c => c && Math.abs(c.left - x) < 14 && y >= c.top - 2 && y <= c.bottom + 2; return near(a) || near(b) ? f : null }
+const hover = on => { const l = on && mouse && cur ? linkUnder(view, mouse.x, mouse.y) : null, k = l ? l.from + '-' + l.to : null; if (k === linkAt) return; linkAt = k; view.dispatch({effects: setLink.of(l)}) }
 const exts = () => [bmField, gutter({class: 'cm-bm', markers: v => v.state.field(bmField)}), numC.of(nums()), foldGutter({markerDOM: o => h('span', {innerHTML: svg(o ? 'foldo' : 'foldc', 9, o ? 5 : 9)})}), folding, highlightSpecialChars(), history(), drawSelection(), EditorState.allowMultipleSelections.of(true), indentUnit.of('\t'), EditorState.tabSize.of(cfg.tab || 4), 
-  latex, syntaxHighlighting(hl), bracketMatching(), closeBrackets(), autocompletion({override: [complete], icons: false, activateOnTypingDelay: 60, maxRenderedOptions: 80}), highlightActiveLine(), highlightActiveLineGutter(), highlightSelectionMatches(), search({top: false}), errField, wrapC.of(cfg.wrap ? EditorView.lineWrapping : []),
+  latex, syntaxHighlighting(hl), bracketMatching(), closeBrackets(), autocompletion({override: [complete], icons: false, activateOnTypingDelay: 60, maxRenderedOptions: 80}), highlightActiveLine(), highlightActiveLineGutter(), highlightSelectionMatches(), search({top: false}), errField, linkField, wrapC.of(cfg.wrap ? EditorView.lineWrapping : []),
   keymap.of([{key: 'Tab', run: acceptCompletion}, ...closeBracketsKeymap, ...completionKeymap, ...historyKeymap, ...foldKeymap, ...defaultKeymap, indentWithTab]),
   EditorView.updateListener.of(u => { if (u.selectionSet && !u.docChanged && cfg.follow && !busy) { clearTimeout(pos.f); pos.f = setTimeout(() => toPdf(true), 350) } if (u.docChanged) { bUndo.disabled = false } if (u.docChanged && cur) { if (!cur.dirty) { cur.dirty = true; tabs() } recover() } if (u.selectionSet || u.docChanged) pos() }),
-  EditorView.domEventHandlers({mousedown: (e, v) => { if (e.ctrlKey && e.button === 0) { const p = v.posAtCoords({x: e.clientX, y: e.clientY}); if (p != null) { e.preventDefault(); v.dispatch({selection: {anchor: p}}); const f = inputAt(p); f ? openInput(f) : toPdf(); return true } } }})]
+  EditorView.domEventHandlers({mousemove: e => { mouse = {x: e.clientX, y: e.clientY}; hover(e.ctrlKey) }, mouseleave: () => { mouse = null; hover(false) }, mousedown: (e, v) => { if (e.ctrlKey && e.button === 0) { const p = v.posAtCoords({x: e.clientX, y: e.clientY}); if (p != null) { e.preventDefault(); v.dispatch({selection: {anchor: p}}); const f = linkUnder(v, e.clientX, e.clientY)?.name; hover(false); f ? openInput(f) : toPdf(); return true } } }})]
 const view = new EditorView({parent: $('#ed')})
 function closeEnv(v) { const p = v.state.selection.main.head, o = openEnv(v.state, p); if (!o) return false; v.dispatch(v.state.replaceSelection(`\\end{${o}}`)); return true }
-const inputAt = p => { const l = view.state.doc.lineAt(p); for (const m of l.text.matchAll(/\\(?:input|include)\s*\{([^}]+)\}/g)) if (p - l.from >= m.index && p - l.from <= m.index + m[0].length) return m[1] }
+const inputRange = p => { const l = view.state.doc.lineAt(p); for (const m of l.text.matchAll(/(\\(?:input|include)\s*\{\s*)([^}]*[^}\s])\s*\}/g)) { const a = l.from + m.index; if (p >= a && p <= a + m[0].length) return {from: a + m[1].length, to: a + m[1].length + m[2].length, name: m[2]} } return null }
+const inputAt = p => inputRange(p)?.name
 const openInput = tryDo(async f => { const b = dirOf(main || cur.path), p = b + (b.includes('\\') ? '\\' : '/') + f; try { await open(/\.\w+$/.test(p) ? p : p + '.tex') } catch { await open(p) } })
 const pos = () => { const p = cur ? view.state.selection.main.head : 0, l = cur && view.state.doc.lineAt(p); $('#stLine').textContent = cur ? 'Line: ' + l.number : ''; $('#stCol').textContent = cur ? 'Column: ' + (p - l.from) : ''; $('#stIns').hidden = !cur; const e = $('#stEnc'); if (e) e.textContent = cur?.enc === 'latin1' ? 'ISO-8859-1' : 'UTF-8' }
 const textOf = d => (d === cur ? view.state : d.state).doc.toString()
@@ -42,7 +48,7 @@ const pushRecover = () => api('recover', docs.filter(d => d.dirty).map(d => ({pa
 
 function show(d) {
   if (cur) { cur.state = view.state; cur.top = view.scrollDOM.scrollTop }
-  cur = d; $('#ed .welcome')?.remove(); view.dom.hidden = !d
+  linkAt = null; cur = d; $('#ed .welcome')?.remove(); view.dom.hidden = !d
   if (!d) { closeProject(); tabs(); welcome(); pos(); return }
   view.setState(d.state); view.dispatch({effects: [wrapC.reconfigure(cfg.wrap ? EditorView.lineWrapping : []), numC.reconfigure(nums())]}); requestAnimationFrame(() => { if (cur === d) view.scrollDOM.scrollTop = d.top || 0 })
   view.focus(); tabs(); pos(); markErr(); saveCfg(); pickMain()
@@ -224,6 +230,7 @@ addEventListener('keydown', e => { if (!$('#modal').hidden) return; const k = [e
   if (k === 'ctrl+tab' || k === 'ctrl+shift+tab') { e.preventDefault(); return nextDoc(e.shiftKey ? -1 : 1)() }
   if (k === 'ctrl+p' || k === 'f12') return e.preventDefault()
   if (keys[k]) { e.preventDefault(); e.stopPropagation(); keys[k]() } }, true)
+addEventListener('keydown', e => e.key === 'Control' && hover(true), true); addEventListener('keyup', e => e.key === 'Control' && hover(false), true); addEventListener('blur', () => hover(false))
 addEventListener('contextmenu', e => e.preventDefault())
 view.dom.addEventListener('contextmenu', e => { if (!cur) return; const p = view.posAtCoords({x: e.clientX, y: e.clientY}), s = view.state.selection.main; if (p != null && (p < s.from || p > s.to)) view.dispatch({selection: {anchor: p}}); const f = p != null && inputAt(p)
   ctxMenu(e.clientX, e.clientY, [f ? ['Open ' + base(f), '', () => openInput(f)] : ['Go to PDF', 'F7', () => toPdf()], 0, ['Cut', 'Ctrl+X', clip('cut')], ['Copy', 'Ctrl+C', clip('copy')], ['Paste', 'Ctrl+V', clip('paste')], ['Select All', 'Ctrl+A', cmd(selectAll)], 0, ['Toggle Comment', 'Ctrl+T', cmd(toggleComment)], ['Preview Selection', 'Alt+P', preview]]) })
