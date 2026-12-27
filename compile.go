@@ -243,14 +243,11 @@ func compile(r compileReq) (any, error) {
 	}
 	os.Remove(filepath.Join(dir, base+".log"))
 	maxRun := 4
-	if r.Mode == "once" {
-		maxRun = 1
-	}
 	last, files := []string{base + ".tex"}, map[string]string{}
 	rec := !quick && r.Engine == ""
 	if rec {
 		files = hashFiles(r.Main)
-		if a := recordArgs(r.Main, base); a != nil {
+		if a := recordArgs(r.Main, base, engine, pre); a != nil {
 			last = a
 		}
 	}
@@ -281,7 +278,10 @@ func compile(r compileReq) (any, error) {
 		if strings.Contains(log, "no output PDF file produced") || h0 == h1 || (r.Mode != "full" && m0 == m1) {
 			break
 		}
-		again = runs >= maxRun && r.Mode == "once"
+		if r.Mode == "once" && time.Since(t0) > 4*time.Second { // bài ngắn thì chạy đủ lượt luôn, bài dài để lượt nền
+			again = true
+			break
+		}
 	}
 	msgs := parseLog(log, dir)
 	if quick {

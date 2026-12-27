@@ -1,5 +1,11 @@
 # Nhật ký thay đổi
 
+## 1.0.7
+
+- Sửa lỗi lượt dựng đầu mất đầu trang, chân trang và logo mờ.
+- Sửa lỗi bản xem nhanh ngắt trang khác bản đủ ở chỗ có hình nặng (ví dụ "Lời giải" nằm cuối trang, hình sang trang sau).
+- Bài ngắn được chạy đủ lượt luôn, không cần chờ lượt nền.
+
 ## 1.0.6
 
 - Mở file chính trên Google Drive hay ổ mạng: danh sách bên trái hiện ngay, các mục con hiện thêm khi đọc xong.

@@ -148,15 +148,89 @@ func bodyInputs(main string) (list []bodyInput) {
 }
 
 // Cách gọi pdfTeX để vừa dựng vừa ghi mốc. Trả về nil nếu tài liệu không cần.
-func recordArgs(main, base string) []string {
-	if len(bodyInputs(main)) < 2 || !reSafe.MatchString(base) {
+func recordArgs(main, base, engine string, pre []string) []string {
+	if !reSafe.MatchString(base) {
 		return nil
 	}
 	h := hookFile()
 	if h == "" {
 		return nil
 	}
-	return []string{"-jobname=" + base, `\input{` + h + `}\input{` + base + `.tex}`}
+	pos := ""
+	if v := slash(filepath.Join(tmpDir(), "vi-tri.tex")); os.WriteFile(v, []byte(headerSpots(main, engine, pre).tex()), 0o644) == nil {
+		pos = `\def\gtvitri{\input{` + v + `}}`
+	}
+	return []string{"-jobname=" + base, pos + `\input{` + h + `}\input{` + base + `.tex}`}
+}
+
+// Vị trí hình ở đầu trang, chân trang: [chẵn lẻ, thứ tự trong trang] -> tọa độ.
+type spots map[[2]int]string
+
+func (s spots) tex() string {
+	var b strings.Builder
+	for k, v := range s {
+		fmt.Fprintf(&b, "\\gtd{%d}{%d}{\\pgfqpoint%s}%%\n", k[0], k[1], v)
+	}
+	return b.String()
+}
+
+func (s spots) has(v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+var reSpot = regexp.MustCompile(`(?m)^\\pgfsyspdfmark ?\{pgfid(\d+)\}\{(-?\d+)\}\{(-?\d+)\}`)
+
+func readSpots(aux []byte) spots {
+	n := map[[2]int]map[string]int{}
+	for _, m := range reSpot.FindAllSubmatch(aux, -1) {
+		id, _ := strconv.Atoi(string(m[1]))
+		if id < 1000000 {
+			continue
+		}
+		k := [2]int{(id - 1000000) / 100 % 2, id % 100}
+		if n[k] == nil {
+			n[k] = map[string]int{}
+		}
+		n[k][fmt.Sprintf("{%ssp}{%ssp}", m[2], m[3])]++
+	}
+	out := spots{}
+	for k, c := range n {
+		best := 0
+		for v, x := range c {
+			if x > best || x == best && v < out[k] {
+				best, out[k] = x, v
+			}
+		}
+	}
+	return out
+}
+
+// Lấy từ .aux có sẵn. Chưa có thì dựng thử ba trang trắng với cùng phần khai báo để đo, nhờ vậy lượt đầu đã đủ đầu trang.
+func headerSpots(main, engine string, pre []string) spots {
+	dir, base := filepath.Dir(main), strings.TrimSuffix(filepath.Base(main), filepath.Ext(main))
+	aux, _ := os.ReadFile(filepath.Join(dir, base+".aux"))
+	if s := readSpots(aux); len(s) > 0 {
+		return s
+	}
+	raw, err := os.ReadFile(main)
+	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
+	i := beginDoc(raw)
+	d := filepath.Join(tmpDir(), "dau")
+	if err != nil || i <= 0 || engine == "" || freshDir(d, dir) != nil {
+		return nil
+	}
+	defer os.RemoveAll(d)
+	src := `\input{` + hookFile() + `}` + string(raw[:i]) + "\\begin{document}\\null\\newpage\\null\\newpage\\null\\newpage\\null\\end{document}\n"
+	os.WriteFile(filepath.Join(d, quickName+".tex"), []byte(src), 0o644)
+	runTex(engine, append(append(append([]string{}, pre...), "-output-directory="+slash(d)), texFlags...), dir, []string{quickName + ".tex"}, "TEXINPUTS="+slash(d)+string(os.PathListSeparator), false)
+	pageNo.Store(0)
+	aux, _ = os.ReadFile(filepath.Join(d, quickName+".aux"))
+	return readSpots(aux)
 }
 
 type mark struct {
@@ -515,8 +589,10 @@ func runJob(j *job, s *buildState, gs [][2]int, raw []byte, fmtFile, key, main, 
 		}
 	}
 	fmt.Fprintf(&moc, "\\def\\gt@ctx{%s}%%\n%s", sum([]byte(ctx)), figureList())
-	os.WriteFile(filepath.Join(j.dir, "gtmoc.tex"), moc.Bytes(), 0o644)
 	aux0, _ := os.ReadFile(filepath.Join(sd, "ban.aux"))
+	heads := readSpots(aux0)
+	moc.WriteString(heads.tex())
+	os.WriteFile(filepath.Join(j.dir, "gtmoc.tex"), moc.Bytes(), 0o644)
 	at := func(e string) string { return filepath.Join(j.dir, quickName+e) }
 	put := func(extra []byte) {
 		os.WriteFile(at(".aux"), append(append([]byte{}, aux0...), extra...), 0o644)
@@ -587,7 +663,7 @@ func runJob(j *job, s *buildState, gs [][2]int, raw []byte, fmtFile, key, main, 
 				}
 			}
 			return false
-		}); len(extra) > 0 {
+		}, heads); len(extra) > 0 {
 			put(extra)
 			ok = run(fmtFile != "" && mtime(fmtFile+".hong") == 0)
 		}
@@ -639,7 +715,7 @@ func serial(st string) int {
 }
 
 // Dòng \newlabel và vị trí hình trong .aux mới mà bản cũ chưa có hoặc ghi khác, chỉ tính hình thuộc phần đang dựng.
-func newMarks(old, cur []byte, mine func(int) bool) []byte {
+func newMarks(old, cur []byte, mine func(int) bool, heads spots) []byte {
 	was := map[string]string{}
 	for _, m := range reMark.FindAllSubmatch(old, -1) {
 		was[string(m[1])] = string(m[0])
@@ -649,6 +725,9 @@ func newMarks(old, cur []byte, mine func(int) bool) []byte {
 		pic := m[0][1] == 'p' || bytes.HasPrefix(m[1], []byte("pgfid"))
 		if v, ok := was[string(m[1])]; ok && (v == string(m[0]) || !pic) {
 			continue
+		}
+		if x := reSpot.FindSubmatch(m[0]); x != nil && len(m[1]) > 11 && heads.has(fmt.Sprintf("{%ssp}{%ssp}", x[2], x[3])) {
+			continue // trang mới thêm, đầu trang nằm đúng chỗ như các trang khác
 		}
 		if pic {
 			if id, err := strconv.Atoi(strings.TrimPrefix(string(m[1]), "pgfid")); err == nil && !mine(id) {

@@ -16,19 +16,27 @@
 \ifdefined\gtdoan
  \def\gt@pick#1#2{\expandafter\ifx\csname gt@T\the\gt@n\endcsname\relax \gt@rec b\gt@st E\relax\else \gt@st B\relax\gt@run{#1}{#2}\fi}
 \else \let\gt@pick\gt@run \fi
+% Vị trí đầu trang, chân trang khi .aux chưa có: lấy của trang cùng chẵn lẻ, hoặc trang bất kì.
+\def\gt@mk{pgf@sys@pdf@mark@pos@pgfid}
+\def\gtd#1#2#3{\expandafter\gdef\csname gt@d#1@#2\endcsname{#3}}
+\def\gt@dau{\count@\numexpr\ReadonlyShipoutCounter+\gt@off\relax \edef\gt@o{\ifodd\count@ 1\else 0\fi}\count@\z@
+ \loop\ifnum\count@<30 \advance\count@\@ne \edef\gt@y{\gt@mk\the\numexpr\pgf@picture@serial@count+\count@\relax}%
+ \expandafter\ifx\csname\gt@y\endcsname\relax \expandafter\let\csname\gt@y\expandafter\endcsname\csname gt@d\gt@o @\the\count@\endcsname
+  \expandafter\ifx\csname\gt@y\endcsname\relax \expandafter\let\csname\gt@y\expandafter\endcsname\csname gt@d\ifodd\gt@o\space 0\else 1\fi @\the\count@\endcsname\fi\fi \repeat}
 \def\gt@page{\ifdefined\gt@etp\let\tikzpicture\gt@tp\let\endtikzpicture\gt@etp\fi \ifx\pgf@picture@serial@count\@undefined \gt@op \else
  \global\gt@sv\pgf@picture@serial@count \global\pgf@picture@serial@count\numexpr 1000000+100*(\ReadonlyShipoutCounter+\gt@off)\relax
- \gt@op \global\pgf@picture@serial@count\gt@sv \fi}
+ \gt@dau\gt@op \global\pgf@picture@serial@count\gt@sv \fi}
 \ifdefined\gtkhuon % khuôn .fmt không giữ khai báo font, nên ghi lại để nạp sau
  \def\gt@maps{}\let\gt@mf\pdfmapfile \let\gt@ml\pdfmapline
  \def\pdfmapfile#1{\gt@mf{#1}\g@addto@macro\gt@maps{\gt@mf{#1}}}
  \def\pdfmapline#1{\gt@ml{#1}\g@addto@macro\gt@maps{\gt@ml{#1}}}
  \AddToHook{begindocument/before}{\gt@maps}
 \fi
-\AddToHook{begindocument/end}{\ifdefined\gtdoan\gtdoan\fi \immediate\openout\gt@w=\jobname.gtx \let\gt@op\@outputpage \let\@outputpage\gt@page
+\AddToHook{begindocument/end}{\ifdefined\gtvitri\gtvitri\fi\ifdefined\gtdoan\gtdoan\fi \immediate\openout\gt@w=\jobname.gtx \let\gt@op\@outputpage \let\@outputpage\gt@page
  \let\gt@@input\input \let\input\gt@input \let\gt@@include\include \let\include\gt@include}
 \AddToHook{enddocument/end}{\def\gt@name{}\gt@rec Z\ifdefined\gt@ship\gt@ship\fi}
 % Hình nặng: lần đầu vẽ thật rồi in thêm ra các trang cuối, lần sau lấy lại trang đó thay vì vẽ.
+\def\gth#1#2#3#4#5#6#7{}
 \ifdefined\gtdoan \ifdefined\gtkhonghinh\else
 \newtoks\gt@tk \newcount\gt@h \newbox\gt@bx \newcount\gt@t
 \def\gt@tpn{tikzpicture}\def\gt@list{}\def\gt@ctx{}
@@ -45,7 +53,7 @@
  \let\endtikzpicture\relax
  \expandafter\let\expandafter\gt@x\csname gth@\gt@key\endcsname
  \ifx\gt@x\relax\let\gt@x\gt@draw\fi \expandafter\def\expandafter\gt@x\expandafter{\gt@x\end{tikzpicture}}\fi \gt@x}
-\def\gt@draw{\gt@t\pdfelapsedtime \edef\gt@s{\the\pgf@picture@serial@count}\setbox\gt@bx\hbox{\set@color\let\endtikzpicture\gt@etp\expandafter\gt@tp\the\gt@tk\gt@etp}%
+\def\gt@draw{\gt@t\pdfelapsedtime \edef\gt@s{\the\pgf@picture@serial@count}\setbox\gt@bx\hbox{\begingroup\set@color\let\endtikzpicture\gt@etp\expandafter\gt@tp\the\gt@tk\gt@etp\endgroup}%
  \ifnum\numexpr\pdfelapsedtime-\gt@t>3000 \ifnum\gt@h<400 \global\advance\gt@h\@ne \expandafter\newbox\csname gt@b\the\gt@h\endcsname
   \global\setbox\csname gt@b\the\gt@h\endcsname\copy\gt@bx \expandafter\xdef\csname gt@k\the\gt@h\endcsname{\gt@key}\expandafter\xdef\csname gt@s\the\gt@h\endcsname{\the\numexpr\pgf@picture@serial@count-\gt@s}\fi\fi \leavevmode\box\gt@bx}
 \def\gt@ship{\gt@t\z@ \pdfhorigin\z@ \pdfvorigin\z@ \hoffset\z@ \voffset\z@ \@whilenum\gt@t<\gt@h\do{\advance\gt@t\@ne \setbox\gt@bx\box\csname gt@b\the\gt@t\endcsname

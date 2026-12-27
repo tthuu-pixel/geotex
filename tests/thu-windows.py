@@ -76,7 +76,11 @@ with sync_playwright() as p:
     dai = sach / 'Sách dài.tex'
     dai.write_text('\\documentclass[12pt]{article}\n\\usepackage[utf8]{vietnam}\n\\usepackage{amsmath,tikz}\n\\AddToHook{shipout/background}{\\begin{tikzpicture}[remember picture,overlay]\\fill[red] (current page.north west) rectangle ([yshift=-1cm]current page.north east);\\end{tikzpicture}}\n\\begin{document}\n' + ''.join(f'\\input{{data/Bài {i}}}\n\\clearpage\n' for i in range(1, 9)) + '\\end{document}\n', encoding='utf-8')
     pg.evaluate('p=>_t.open(p)', str(dai)); pg.wait_for_timeout(800); pg.evaluate('_t.view.focus()')
-    pg.keyboard.press('F5'); cho('Bản đủ đã xong, ', 240000); print(pg.inner_text('#stMsg'), pg.inner_text('#msg').strip().splitlines()[-2:]); trang(16)
+    pg.evaluate('document.querySelector("#stMsg").textContent=""'); pg.keyboard.press('F5'); cho('Dựng xong', 240000)
+    # đầu trang (dải đỏ) phải có ngay từ lượt đầu, lúc lượt nền chưa xong
+    pg.wait_for_function('''()=>{const c=_t.pdf.pages.length===16&&_t.pdf.pages[0].el.querySelector('canvas');if(!c)return false;const p=c.getContext('2d').getImageData(20,10,1,1).data;return p[0]>200&&p[1]<60}''', timeout=8000)
+    assert pg.evaluate('!!_t.bg'), 'lượt nền xong quá sớm, phép thử đầu trang không còn ý nghĩa'; print('lượt đầu đã có đầu trang')
+    cho('Bản đủ đã xong, ', 240000); print(pg.inner_text('#stMsg'), pg.inner_text('#msg').strip().splitlines()[-2:]); trang(16)
     # giữ Ctrl rê chuột vào \\input thì thành liên kết, bấm vào thì mở file
     pg.evaluate("()=>{const v=_t.view,l=v.state.doc.line(8);v.dispatch({selection:{anchor:0}});v.scrollDOM.scrollTop=0}")
     x = pg.evaluate("()=>{const v=_t.view,l=v.state.doc.line(8),c=v.coordsAtPos(l.from+14);return [c.left+2,(c.top+c.bottom)/2]}")
