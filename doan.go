@@ -568,6 +568,7 @@ func compileParts(r compileReq, engine string, pre []string) M {
 	}
 	sort.Strings(names)
 	res["ok"], res["stopped"], res["segs"], res["parts"] = ok && !stopped.Load(), stopped.Load(), segs, names
+	hintNear(msgs, r.Main)
 	res["messages"], res["log"], res["ms"] = msgs, log, time.Since(t0).Milliseconds()
 	return res
 }

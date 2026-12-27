@@ -284,6 +284,7 @@ func compile(r compileReq) (any, error) {
 		}
 	}
 	msgs := parseLog(log, dir)
+	hintNear(msgs, r.Main)
 	if quick {
 		for i := range msgs {
 			if filepath.Base(msgs[i].File) == quickName+".tex" {

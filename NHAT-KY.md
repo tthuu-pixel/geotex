@@ -1,5 +1,10 @@
 # Nhật ký thay đổi
 
+## 1.0.8
+
+- Menu Đáp án chỉ hiện các lệnh ẩn hiện lời giải mà bài đang mở có khai báo, đúng tên của từng bộ main.
+- Gõ sai tên lệnh thì thông báo lỗi nêu luôn lệnh gần giống có trong bài.
+
 ## 1.0.7
 
 - Sửa lỗi lượt dựng đầu mất đầu trang, chân trang và logo mờ.

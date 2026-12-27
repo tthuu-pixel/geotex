@@ -119,13 +119,15 @@ func closeViewer() {
 var (
 	reNewCmd = regexp.MustCompile(`\\(?:re)?(?:newcommand|providecommand|DeclareRobustCommand)\*?\s*\{?\s*(\\[a-zA-Z]+)\s*\}?\s*(?:\[(\d)\])?`)
 	reNewDoc = regexp.MustCompile(`\\(?:New|Renew|Provide|Declare)DocumentCommand\s*\{?\s*(\\[a-zA-Z]+)\s*\}?\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}`)
-	reDefCmd = regexp.MustCompile(`\\(?:def|gdef|let)\s*(\\[a-zA-Z]+)`)
+	reDefCmd = regexp.MustCompile(`\\(?:def|gdef|let)\s*(\\[a-zA-Z]+)((?:#\d)*)`)
+	reCsDef  = regexp.MustCompile(`\\def\\csname\s+([a-zA-Z]+)#1\\endcsname`) // \taochedo{ex}: \dongke#1 thành \dongkeex, \dongkebt...
 	reNewEnv = regexp.MustCompile(`\\(?:(?:re)?newenvironment|(?:New|Renew|Provide|Declare)DocumentEnvironment|newtcolorbox|newtcbtheorem|newtheorem)\*?\s*(?:\[[^\]]*\])?\s*\{([a-zA-Z*]+)\}`)
 	reMandat = regexp.MustCompile(`m`)
 )
 
-func projectWords(r pathReq) (any, error) {
-	dir, seen := filepath.Dir(r.Path), map[string]bool{}
+// Lệnh (kèm số tham số) và môi trường khai báo trong các file của bài.
+func projectCmds(main string) (map[string]int, map[string]bool) {
+	dir, seen := filepath.Dir(main), map[string]bool{}
 	var visit func(f string)
 	visit = func(f string) {
 		if seen[f] {
@@ -141,7 +143,7 @@ func projectWords(r pathReq) (any, error) {
 			}
 		}
 	}
-	visit(r.Path)
+	visit(main)
 	cmds, envs := map[string]int{}, map[string]bool{}
 	for f := range seen {
 		t, err := readText(f)
@@ -155,7 +157,12 @@ func projectWords(r pathReq) (any, error) {
 		s := b.String()
 		for _, m := range reDefCmd.FindAllStringSubmatch(s, -1) {
 			if _, ok := cmds[m[1]]; !ok {
-				cmds[m[1]] = 0
+				cmds[m[1]] = len(m[2]) / 2
+			}
+		}
+		for _, m := range reCsDef.FindAllStringSubmatch(s, -1) {
+			for _, k := range []string{"ex", "bt", "vd"} {
+				cmds[`\`+m[1]+k] = 0
 			}
 		}
 		for _, m := range reNewCmd.FindAllStringSubmatch(s, -1) {
@@ -172,6 +179,62 @@ func projectWords(r pathReq) (any, error) {
 			envs[m[1]] = true
 		}
 	}
+	return cmds, envs
+}
+
+// Tên lệnh có trong bài gần giống lệnh gõ sai.
+func nearCmd(bad string, cmds map[string]int) string {
+	best, d := "", min(3, len(bad)/3)+1
+	for c := range cmds {
+		if len(c) < 5 || len(bad) < 5 || !strings.EqualFold(c[:4], bad[:4]) {
+			continue
+		}
+		if x := editDist(bad, c); x < d || x == d && best != "" && c < best {
+			best, d = c, x
+		}
+	}
+	return best
+}
+
+func editDist(a, b string) int {
+	row := make([]int, len(b)+1)
+	for j := range row {
+		row[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		diag := row[0]
+		row[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := diag
+			if a[i-1] != b[j-1] {
+				cost++
+			}
+			diag = row[j]
+			row[j] = min(cost, row[j]+1, row[j-1]+1)
+		}
+	}
+	return row[len(b)]
+}
+
+var reUndef = regexp.MustCompile(`Undefined control sequence\.? *(\\[a-zA-Z]+)`)
+
+func hintNear(msgs []message, main string) {
+	var cmds map[string]int
+	for i := range msgs {
+		if m := reUndef.FindStringSubmatch(msgs[i].Text); m != nil {
+			if cmds == nil {
+				cmds, _ = projectCmds(main)
+			}
+			if c := nearCmd(m[1], cmds); c != "" {
+				msgs[i].Hint = "Lệnh " + m[1] + " chưa được định nghĩa. Trong bài có lệnh " + c + ", có phải bạn định dùng lệnh này?"
+			}
+		}
+	}
+}
+
+func projectWords(r pathReq) (any, error) {
+	dir := filepath.Dir(r.Path)
+	cmds, envs := projectCmds(r.Path)
 	files, imgs, n := []string{}, []string{}, 0
 	var walk func(rel string, lv int)
 	walk = func(rel string, lv int) {

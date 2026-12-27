@@ -82,7 +82,6 @@ export const envs = {
 }
 const ab = '\\begin{enumerate}\n\t\t\\item ${}\n\t\t\\item ${}\n\t\t\\item ${}\n\t\t\\item ${}\n\t\\end{enumerate}'
 const col = (n, b) => `\\begin{multicols}{${n}}\n\t${b}\n\\end{multicols}\n`, loai = [['ex', 'Câu trắc nghiệm (ex)'], ['bt', 'Bài tự luận (bt)'], ['vd', 'Ví dụ (vd)']]
-const modes = c => [...loai.map(([k, n]) => [n, `\\${c}${k}`, 1]), 0, ['Cả ba loại', loai.map(([k]) => `\\${c}${k}`).join(''), 1]]
 const tab = (r, c) => `\\begin{tabular}{|${'c|'.repeat(c)}}\n\t\\hline\n` + Array(r).fill('\t' + Array(c).fill('${}').join(' & ') + '\\\\ \\hline\n').join('') + '\\end{tabular}\n'
 // [tên, nội dung chèn, 1 nếu là lệnh đứng riêng một dòng]
 export const more = {
@@ -90,7 +89,6 @@ export const more = {
   cot: [['Ý a), b), c) xếp 2 cột', col(2, ab)], ['Ý a), b), c) xếp 3 cột', col(3, ab)], ['Ý a), b), c) xếp 4 cột', col(4, ab)], 0, ['Chữ chia 2 cột (multicols)', col(2, '${}')], ['Chữ chia 3 cột (multicols)', col(3, '${}')], ['Sang cột kế tiếp', '\\columnbreak', 1], 0,
     ['Hai khung cạnh nhau (minipage)', '\\begin{minipage}[t]{0.48\\linewidth}\n\t${}\n\\end{minipage}\\hfill\n\\begin{minipage}[t]{0.48\\linewidth}\n\t${}\n\\end{minipage}\n']],
   pa: [['A, B, C, D (choice)', '\\choice\n{\\True ${}}\n{${}}\n{${}}\n{${}}\n'], ['Đúng, sai (choiceTF)', '\\choiceTF\n{\\True ${}}\n{${}}\n{\\True ${}}\n{${}}\n'], ['Trả lời ngắn (shortans)', '\\shortans{${}}\n'], 0, ['Đánh dấu phương án đúng', '\\True ']],
-  dapan: [['Hiện lời giải', modes('hienthiloigiai')], ['Ẩn lời giải', modes('tatloigiai')], ['Thay bằng dòng chấm', modes('dongke')], ['Thay bằng dòng chấm 2 cột', modes('dongkeHaicot')], ['Thay bằng dòng kẻ liền', modes('kengang')], ['Thay bằng ô li', modes('Oly')], 0, ['Ẩn đáp án đúng', '\\andapan', 1], ['Hiện đáp án đúng', '\\hiendapan', 1], ['In bảng đáp án', '\\bangdapan', 1]],
   bang: [...[[2, 3], [2, 5], [2, 7], [3, 4], [4, 4]].map(([r, c]) => [`${r} hàng, ${c} cột`, tab(r, c)]), 0, ['Gộp cột (multicolumn)', '\\multicolumn{${2}}{|c|}{${}}'], ['Bảng canh giữa', '\\begin{center}\n\t' + tab(2, 4).trimEnd().replaceAll('\n', '\n\t') + '\n\\end{center}\n']],
   ct: [['Hệ phương trình (heva)', '\\heva{&${}\\\\ &${}}'], ['Tuyển (hoac)', '\\hoac{&${}\\\\ &${}}'], ['Hệ phương trình (cases)', '\\begin{cases}\n\t${}\\\\\n\t${}\n\\end{cases}'], ['Biến đổi canh dấu = (aligned)', '$\\begin{aligned}[t]\n\t${A}&=${}\\\\\n\t&=${}\n\\end{aligned}$'], ['Nhiều dòng canh dấu = (align*)', '\\begin{align*}\n\t${A}&=${}\\\\\n\t&=${}\n\\end{align*}\n'], 0, ['Phân số', '\\dfrac{${}}{${}}'], ['Căn bậc hai', '\\sqrt{${}}'], ['Góc', '\\widehat{${ABC}}'], ['Độ', '^\\circ']],
 }
@@ -107,6 +105,21 @@ let words = {cmds: {}, envs: [], files: [], imgs: []}, all = opts, allEnvs = env
 export const setWords = w => { words = w; const seen = new Set(opts.map(o => o.label)); allEnvs = [...new Set([...envNames, ...w.envs])]
   all = opts.concat(Object.entries(w.cmds).filter(([k, n]) => !(n ? seen.has(k + '{}') : seen.has(k)) || n && !seen.has(k)).map(([k, n]) => n ? sc(k + '{${}}'.repeat(n), {label: k + '{}'.repeat(n), type: 'function', detail: 'trong bài'}) : {label: k, type: 'keyword', boost: -1, detail: 'trong bài'}),
     w.envs.filter(e => !envs[e]).map(e => sc(`\\begin{${e}}\n\t\${}\n\\end{${e}}`, {label: `\\begin{${e}}`, type: 'class', detail: 'trong bài', boost: 1}))) }
+// Lệnh ẩn hiện lời giải: mỗi bộ main đặt tên một kiểu, nên chỉ đưa ra lệnh bài đang mở có khai báo
+const kinds = [['Hiện lời giải', 'hienthiloigiai', [['hienthiloigiai', 'Cả bài']]], ['Ẩn lời giải', 'tatloigiai', [['tatloigiai', 'Cả bài'], ['anloigiai', 'Trắc nghiệm và bài tập']]], ['Thay bằng dòng chấm', 'dongke', [['dongkeloigiai', 'Câu trắc nghiệm (ex)'], ['dongkevidu', 'Ví dụ (vd)'], ['dongkevandung', 'Vận dụng']]],
+  ['Thay bằng dòng chấm 2 cột', 'dongkeHaicot', [['dongkeHaicot', 'Câu trắc nghiệm (ex)']]], ['Thay bằng dòng kẻ liền', 'kengang', []], ['Thay bằng ô li', 'Oly', []]]
+export function answers() {
+  const c = words.cmds, known = Object.keys(c).length > 0, has = k => !known || '\\' + k in c, out = []
+  for (const [name, pre, others] of kinds) {
+    const own = loai.filter(([k]) => has(pre + k)), l = own.map(([k, n]) => [`${n}  \\${pre}${k}`, `\\${pre}${k}`, 1])
+    if (own.length > 1) l.push(0, [own.length > 2 ? 'Cả ba loại' : 'Cả hai loại', own.map(([k]) => `\\${pre}${k}`).join(''), 1])
+    if (known) for (const [k, n] of others) if (has(k)) l.push([`${n}  \\${k}`, '\\' + k, 1])
+    if (l.length) out.push([name, l])
+  }
+  const last = [['Ẩn đáp án đúng', 'andapan'], ['Hiện đáp án đúng', 'hiendapan'], ['In bảng đáp án', 'bangdapan']].filter(([, k]) => has(k)).map(([n, k]) => c['\\' + k] ? [`${n}  \\${k}`, `\\${k}` + '{${}}'.repeat(c['\\' + k])] : [`${n}  \\${k}`, '\\' + k, 1])
+  if (last.length) out.push(...(out.length ? [0] : []), ...last)
+  return out.length ? out : [['Bài này chưa khai báo lệnh ẩn hiện lời giải', []]]
+}
 const fold = s => s.toLowerCase()
 export function complete(ctx) {
   let m = ctx.matchBefore(/\\(begin|end)\{[\w*]*/)
