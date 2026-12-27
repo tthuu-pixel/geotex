@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## 1.0.6
+
+- Mở file chính trên Google Drive hay ổ mạng: danh sách bên trái hiện ngay, các mục con hiện thêm khi đọc xong.
+
 ## 1.0.5
 
 - Giữ Ctrl và rê chuột vào `\input{...}` thì tên file đổi màu, có gạch dưới; bấm vào là mở file đó.

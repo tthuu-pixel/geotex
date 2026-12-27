@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 )
 
 var (
@@ -117,11 +118,53 @@ func scan(dir, file string, seen map[string]bool) *node {
 	return n
 }
 
-func project(main string) any {
-	if main == "" {
-		return M{"tree": nil}
+type projectReq struct {
+	Path  string `json:"path"`
+	Quick bool   `json:"quick"` // chỉ đọc file chính, để hiện danh sách ngay
+}
+
+func project(r projectReq) (any, error) {
+	if r.Path == "" {
+		return M{"tree": nil}, nil
 	}
-	return M{"tree": scan(filepath.Dir(main), main, map[string]bool{})}
+	dir, seen := filepath.Dir(r.Path), map[string]bool{}
+	t, err := readText(r.Path)
+	if err != nil {
+		return M{"tree": scan(dir, r.Path, seen)}, nil
+	}
+	if r.Quick {
+		n := &node{Kind: "file", Title: filepath.Base(r.Path), File: r.Path, Line: 1}
+		for _, l := range strings.Split(t.Text, "\n") {
+			for _, m := range reInput.FindAllStringSubmatch(stripComment(l), -1) {
+				p := filepath.Join(dir, filepath.FromSlash(strings.TrimSpace(m[1])))
+				if strings.ContainsAny(m[1], `#\`) || seen[p] {
+					continue
+				}
+				seen[p] = true
+				if filepath.Ext(p) == "" {
+					p += ".tex"
+				}
+				n.Kids = append(n.Kids, &node{Kind: "file", Title: strings.TrimSpace(m[1]), File: p, Line: 1})
+			}
+		}
+		return M{"tree": n}, nil
+	}
+	// ổ mạng, Google Drive: đọc trước nhiều file cùng lúc cho đỡ chờ
+	var wg sync.WaitGroup
+	slot := make(chan bool, 8)
+	for _, m := range reInput.FindAllStringSubmatch(t.Text, -1) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slot <- true
+			if p := resolve(dir, m[1]); p != "" {
+				os.ReadFile(p)
+			}
+			<-slot
+		}()
+	}
+	wg.Wait()
+	return M{"tree": scan(dir, r.Path, seen)}, nil
 }
 
 func same(a, b string) bool { return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) }

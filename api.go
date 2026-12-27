@@ -182,7 +182,7 @@ func routes(mux *http.ServeMux) {
 		return M{"paths": fileDialog(r.Kind, r.Dir, r.Name)}, nil
 	})
 	handle(mux, "findmain", func(r pathReq) (any, error) { return M{"main": findMain(r.Path)}, nil })
-	handle(mux, "project", func(r pathReq) (any, error) { return project(r.Path), nil })
+	handle(mux, "project", project)
 	handle(mux, "search", searchFiles)
 	handle(mux, "compile", compile)
 	handle(mux, "bus-send", busSend)
