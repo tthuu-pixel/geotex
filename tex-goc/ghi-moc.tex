@@ -1,0 +1,59 @@
+% GeoTex chèn file này trước bài để ghi mốc (số trang, bộ đếm) quanh mỗi \input trong thân bài,
+% và khi có \gtdoan thì chỉ chạy những file được đánh dấu, các file khác chỉ trả bộ đếm về đúng giá trị.
+\makeatletter
+\newwrite\gt@w \newcount\gt@lev \newcount\gt@n \newcount\gt@off \newcount\gt@sv
+\def\gt@name{}
+\def\gt@rec#1{\begingroup\def\@elt##1{\string\gts{##1}{\the\csname c@##1\endcsname}}%
+ \immediate\write\gt@w{#1;\the\gt@n;\the\ReadonlyShipoutCounter;\ifdim\pagetotal>\z@ 1\else 0\fi;\the\pdfelapsedtime;\gt@name;\string\gtp{\the\ReadonlyShipoutCounter}{\ifx\pgf@picture@serial@count\@undefined 0\else\the\pgf@picture@serial@count\fi}\cl@@ckpt}\endgroup}
+\def\gtp#1#2{\global\gt@off\numexpr#1-\ReadonlyShipoutCounter\relax \ifx\pgf@picture@serial@count\@undefined\else\global\pgf@picture@serial@count#2\relax\fi}
+\def\gts#1#2{\expandafter\ifx\csname c@#1\endcsname\relax\else\global\csname c@#1\endcsname=#2\relax\fi}
+\def\gt@st#1{\csname gt@#1\the\gt@n\endcsname}
+\def\gt@input{\@ifnextchar\bgroup{\gt@one\gt@@input}{\gt@@input}}
+\def\gt@include{\gt@one\gt@@include}
+\def\gt@one#1#2{\ifnum\gt@lev=\z@ \gt@do#1{#2}\else #1{#2}\fi}
+\def\gt@run#1#2{\gt@rec B\relax #1{#2}\gt@rec E}
+\def\gt@do#1#2{\global\gt@lev\@ne \global\advance\gt@n\@ne \edef\gt@name{\detokenize{#2}}\gt@pick{#1}{#2}\global\gt@lev\z@}
+\ifdefined\gtdoan
+ \def\gt@pick#1#2{\expandafter\ifx\csname gt@T\the\gt@n\endcsname\relax \gt@rec b\gt@st E\relax\else \gt@st B\relax\gt@run{#1}{#2}\fi}
+\else \let\gt@pick\gt@run \fi
+\def\gt@page{\ifdefined\gt@etp\let\tikzpicture\gt@tp\let\endtikzpicture\gt@etp\fi \ifx\pgf@picture@serial@count\@undefined \gt@op \else
+ \global\gt@sv\pgf@picture@serial@count \global\pgf@picture@serial@count\numexpr 1000000+100*(\ReadonlyShipoutCounter+\gt@off)\relax
+ \gt@op \global\pgf@picture@serial@count\gt@sv \fi}
+\ifdefined\gtkhuon % khuôn .fmt không giữ khai báo font, nên ghi lại để nạp sau
+ \def\gt@maps{}\let\gt@mf\pdfmapfile \let\gt@ml\pdfmapline
+ \def\pdfmapfile#1{\gt@mf{#1}\g@addto@macro\gt@maps{\gt@mf{#1}}}
+ \def\pdfmapline#1{\gt@ml{#1}\g@addto@macro\gt@maps{\gt@ml{#1}}}
+ \AddToHook{begindocument/before}{\gt@maps}
+\fi
+\AddToHook{begindocument/end}{\ifdefined\gtdoan\gtdoan\fi \immediate\openout\gt@w=\jobname.gtx \let\gt@op\@outputpage \let\@outputpage\gt@page
+ \let\gt@@input\input \let\input\gt@input \let\gt@@include\include \let\include\gt@include}
+\AddToHook{enddocument/end}{\def\gt@name{}\gt@rec Z\ifdefined\gt@ship\gt@ship\fi}
+% Hình nặng: lần đầu vẽ thật rồi in thêm ra các trang cuối, lần sau lấy lại trang đó thay vì vẽ.
+\ifdefined\gtdoan \ifdefined\gtkhonghinh\else
+\newtoks\gt@tk \newcount\gt@h \newbox\gt@bx \newcount\gt@t
+\def\gt@tpn{tikzpicture}\def\gt@list{}\def\gt@ctx{}
+\def\gth#1#2#3#4#5#6#7{\expandafter\gdef\csname gth@#1\endcsname{\gt@put{#2}{#3}{#4}{#5}{#6}\global\advance\pgf@picture@serial@count#7\relax}}
+\def\gt@put#1#2#3#4#5{\pdfximage page #2 mediabox{#1}\setbox\gt@bx\hbox to#3{\kern-100bp\lower\dimexpr#5+100bp\relax\hbox{\pdfrefximage\pdflastximage}\hss}\ht\gt@bx#4\dp\gt@bx#5\leavevmode\box\gt@bx}
+\def\gt@tikz{\let\gt@x\gt@tp \ifnum\gt@lev=\@ne \ifx\@currenvir\gt@tpn \gt@tk{}\let\tikzpicture\gt@tp \let\gt@x\gt@grab\fi\fi \gt@x}% \tikz bên trong hình cũng gọi \tikzpicture
+\long\def\gt@grab#1\end#2{\gt@tk\expandafter{\the\gt@tk#1}\def\gt@e{#2}\ifx\gt@e\gt@tpn \expandafter\gt@have\else \gt@tk\expandafter{\the\gt@tk\end{#2}}\expandafter\gt@grab\fi}
+\def\gt@no#1{\ifin@\else\edef\gt@x{\noexpand\in@{\detokenize{#1}}{\gt@d}}\gt@x\fi}
+\def\gt@m#1{\ifx#1\gt@m\else\expandafter\meaning\csname#1\endcsname\expandafter\gt@m\fi}
+\def\gt@have{\edef\gt@d{\detokenize\expandafter{\the\gt@tk}}\in@false
+ \gt@no{\begin{tikzpicture}}\gt@no{remember picture}\gt@no{\ref}\gt@no{\label}\gt@no{\the}\gt@no{\value}\gt@no{\arabic}\gt@no{\global}\gt@no{\gdef}\gt@no{\xdef}\gt@no{rand}\gt@no{rnd}\gt@no{stepcounter}\gt@no{\includegraphics}%
+ \ifin@ \def\gt@x{\expandafter\gt@tp\the\gt@tk\end{tikzpicture}}\else
+ \edef\gt@key{\pdfmdfivesum{\gt@d|\gt@ctx|\f@size\f@family\f@series\f@shape\current@color\the\linewidth\the\baselineskip|\gt@m abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\gt@m}}%
+ \let\endtikzpicture\relax
+ \expandafter\let\expandafter\gt@x\csname gth@\gt@key\endcsname
+ \ifx\gt@x\relax\let\gt@x\gt@draw\fi \expandafter\def\expandafter\gt@x\expandafter{\gt@x\end{tikzpicture}}\fi \gt@x}
+\def\gt@draw{\gt@t\pdfelapsedtime \edef\gt@s{\the\pgf@picture@serial@count}\setbox\gt@bx\hbox{\set@color\let\endtikzpicture\gt@etp\expandafter\gt@tp\the\gt@tk\gt@etp}%
+ \ifnum\numexpr\pdfelapsedtime-\gt@t>3000 \ifnum\gt@h<400 \global\advance\gt@h\@ne \expandafter\newbox\csname gt@b\the\gt@h\endcsname
+  \global\setbox\csname gt@b\the\gt@h\endcsname\copy\gt@bx \expandafter\xdef\csname gt@k\the\gt@h\endcsname{\gt@key}\expandafter\xdef\csname gt@s\the\gt@h\endcsname{\the\numexpr\pgf@picture@serial@count-\gt@s}\fi\fi \leavevmode\box\gt@bx}
+\def\gt@ship{\gt@t\z@ \pdfhorigin\z@ \pdfvorigin\z@ \hoffset\z@ \voffset\z@ \@whilenum\gt@t<\gt@h\do{\advance\gt@t\@ne \setbox\gt@bx\box\csname gt@b\the\gt@t\endcsname
+ \immediate\write\gt@w{H;\csname gt@k\the\gt@t\endcsname;\the\numexpr\ReadonlyShipoutCounter+\gt@t;\the\wd\gt@bx;\the\ht\gt@bx;\the\dp\gt@bx;\csname gt@s\the\gt@t\endcsname}%
+ \pdfpagewidth\dimexpr\wd\gt@bx+200bp\relax \pdfpageheight\dimexpr\ht\gt@bx+\dp\gt@bx+200bp\relax
+ \csname tex_shipout:D\endcsname\vbox{\kern100bp\hbox{\kern100bp\box\gt@bx}}}}
+\AddToHook{begindocument/end}{\ifdefined\tikzpicture\let\gt@tp\tikzpicture\let\gt@etp\endtikzpicture\let\tikzpicture\gt@tikz\fi
+ \ifdefined\tcb@shield@externalize\ifx\tcb@shield@externalize\relax\gdef\tcb@shield@externalize{}\fi\g@addto@macro\tcb@shield@externalize{\ifdefined\gt@tp\let\tikzpicture\gt@tikzbox\fi}\fi}
+\def\gt@tikzbox{\let\tikzpicture\gt@tikz\gt@tp}
+\fi\fi
+\makeatother

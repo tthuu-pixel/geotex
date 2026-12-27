@@ -49,6 +49,10 @@ func main() {
 		}
 	}
 	os.MkdirAll(dataDir, 0o755)
+	if u := os.Getenv("GEOTEX_XEM"); strings.HasPrefix(u, "http://127.0.0.1:") {
+		runViewer(u)
+		return
+	}
 	var files []string
 	for _, a := range os.Args[1:] {
 		if p, err := filepath.Abs(a); err == nil && !strings.HasPrefix(a, "--") {
@@ -73,6 +77,7 @@ func main() {
 	os.WriteFile(lock, j, 0o600)
 	defer releaseLock()
 	cleanOld()
+	os.RemoveAll(filepath.Join(tmpDir(), "ra"))
 	queueOpen(files)
 	sub, _ := fs.Sub(webFS, "web/dist")
 	mux := http.NewServeMux()
@@ -100,12 +105,17 @@ func main() {
 	})
 	go http.Serve(ln, h)
 	url := "http://" + host + "/#" + token
+	pageURL = "http://" + host + "/xem.html#" + token
 	if os.Getenv("GEOTEX_HEADLESS") != "" {
 		fmt.Println(url)
 		select {}
 	}
 	runWindow(url)
+	closeViewer()
 	stopCompile()
+	for i := 0; i < 100 && busy.Load(); i++ { // chờ trả lại PDF và .aux của bản trước
+		time.Sleep(30 * time.Millisecond)
+	}
 }
 
 func envOr(k, d string) string {

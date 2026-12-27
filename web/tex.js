@@ -1,6 +1,6 @@
 // Tô màu theo quy tắc của TeXstudio, gợi ý lệnh và mẫu chèn
 import {StreamLanguage, foldService} from '@codemirror/language'
-import {snippetCompletion as sc} from '@codemirror/autocomplete'
+import {snippetCompletion as sc, snippet, startCompletion} from '@codemirror/autocomplete'
 import {Tag} from '@lezer/highlight'
 
 export const names = ['c', 'cb', 'mg', 'td', 'k', 'x', 'e', 'g', 's', 'md', 'mt', 'mk', 'a', 'v']
@@ -63,7 +63,7 @@ const snip = [
   ['\\frac', '\\frac{${tử}}{${mẫu}}${}'], ['\\dfrac', '\\dfrac{${tử}}{${mẫu}}${}'], ['\\sqrt', '\\sqrt{${}}'], ['\\sqrt[n]', '\\sqrt[${1:3}]{${}}'],
   ['\\widehat{}', '\\widehat{${ABC}}${}'], ['\\overline{}', '\\overline{${}}'], ['\\heva{}', '\\heva{&${}\\\\ &${}}'], ['\\hoac{}', '\\hoac{&${}\\\\ &${}}'],
   ['\\textbf{}', '\\textbf{${}}'], ['\\textit{}', '\\textit{${}}'], ['\\section{}', '\\section{${Tên bài}}\n${}'], ['\\subsection{}', '\\subsection{${Tên mục}}\n${}'],
-  ['\\loigiai{}', '\\loigiai{\n\t${}\n}'], ['\\choice', '\\choice\n{${}}\n{${}}\n{${}}\n{${}}'], ['\\immini{}{}', '\\immini{\n\t${}\n}{\n\t${}\n}'], ['\\input{}', '\\input{data/${}}'], ['\\includegraphics', '\\includegraphics[width=${5cm}]{${}}'],
+  ['\\loigiai{}', '\\loigiai{\n\t${}\n}'], ['\\choice', '\\choice\n{${}}\n{${}}\n{${}}\n{${}}'], ['\\immini{}{}', '\\immini{\n\t${}\n}{\n\t${}\n}'], 
 ]
 export const envs = {
   ex: ['Câu trắc nghiệm (ex)', '\\begin{ex}\n\t${Nội dung câu hỏi}\n\t\\choice\n\t{\\True ${}}\n\t{${}}\n\t{${}}\n\t{${}}\n\t\\loigiai{\n\t\t${}\n\t}\n\\end{ex}\n'],
@@ -77,29 +77,57 @@ export const envs = {
   tikzpicture: ['Hình TikZ', '\\begin{tikzpicture}[scale=1,font=\\footnotesize,line join=round,line cap=round,>=stealth]\n\t${}\n\\end{tikzpicture}\n'],
   aligned: ['Biến đổi canh dấu =', '$\\begin{aligned}[t]\n\t${A}&=${}\\\\\n\t&=${}\n\\end{aligned}$'],
   tabular: ['Bảng', '\\begin{tabular}{|c|c|c|}\n\t\\hline\n\t${} & ${} & ${}\\\\ \\hline\n\t${} & ${} & ${}\\\\ \\hline\n\\end{tabular}\n'],
+  note: ['Ghi nhớ (note)', '\\begin{note}\n\t${}\n\\end{note}\n'],
   center: ['Canh giữa', '\\begin{center}\n\t${}\n\\end{center}\n'],
 }
+const ab = '\\begin{enumerate}\n\t\t\\item ${}\n\t\t\\item ${}\n\t\t\\item ${}\n\t\t\\item ${}\n\t\\end{enumerate}'
+const col = (n, b) => `\\begin{multicols}{${n}}\n\t${b}\n\\end{multicols}\n`, loai = [['ex', 'Câu trắc nghiệm (ex)'], ['bt', 'Bài tự luận (bt)'], ['vd', 'Ví dụ (vd)']]
+const modes = c => [...loai.map(([k, n]) => [n, `\\${c}${k}`, 1]), 0, ['Cả ba loại', loai.map(([k]) => `\\${c}${k}`).join(''), 1]]
+const tab = (r, c) => `\\begin{tabular}{|${'c|'.repeat(c)}}\n\t\\hline\n` + Array(r).fill('\t' + Array(c).fill('${}').join(' & ') + '\\\\ \\hline\n').join('') + '\\end{tabular}\n'
+// [tên, nội dung chèn, 1 nếu là lệnh đứng riêng một dòng]
+export const more = {
+  loigiai: '\\loigiai{\n\t${}\n}\n', immini: '\\immini{\n\t${Đề bài}\n}{\n\t\\begin{tikzpicture}[scale=1,font=\\footnotesize,line join=round,line cap=round,>=stealth]\n\t\t${}\n\t\\end{tikzpicture}\n}\n',
+  cot: [['Ý a), b), c) xếp 2 cột', col(2, ab)], ['Ý a), b), c) xếp 3 cột', col(3, ab)], ['Ý a), b), c) xếp 4 cột', col(4, ab)], 0, ['Chữ chia 2 cột (multicols)', col(2, '${}')], ['Chữ chia 3 cột (multicols)', col(3, '${}')], ['Sang cột kế tiếp', '\\columnbreak', 1], 0,
+    ['Hai khung cạnh nhau (minipage)', '\\begin{minipage}[t]{0.48\\linewidth}\n\t${}\n\\end{minipage}\\hfill\n\\begin{minipage}[t]{0.48\\linewidth}\n\t${}\n\\end{minipage}\n']],
+  pa: [['A, B, C, D (choice)', '\\choice\n{\\True ${}}\n{${}}\n{${}}\n{${}}\n'], ['Đúng, sai (choiceTF)', '\\choiceTF\n{\\True ${}}\n{${}}\n{\\True ${}}\n{${}}\n'], ['Trả lời ngắn (shortans)', '\\shortans{${}}\n'], 0, ['Đánh dấu phương án đúng', '\\True ']],
+  dapan: [['Hiện lời giải', modes('hienthiloigiai')], ['Ẩn lời giải', modes('tatloigiai')], ['Thay bằng dòng chấm', modes('dongke')], ['Thay bằng dòng chấm 2 cột', modes('dongkeHaicot')], ['Thay bằng dòng kẻ liền', modes('kengang')], ['Thay bằng ô li', modes('Oly')], 0, ['Ẩn đáp án đúng', '\\andapan', 1], ['Hiện đáp án đúng', '\\hiendapan', 1], ['In bảng đáp án', '\\bangdapan', 1]],
+  bang: [...[[2, 3], [2, 5], [2, 7], [3, 4], [4, 4]].map(([r, c]) => [`${r} hàng, ${c} cột`, tab(r, c)]), 0, ['Gộp cột (multicolumn)', '\\multicolumn{${2}}{|c|}{${}}'], ['Bảng canh giữa', '\\begin{center}\n\t' + tab(2, 4).trimEnd().replaceAll('\n', '\n\t') + '\n\\end{center}\n']],
+  ct: [['Hệ phương trình (heva)', '\\heva{&${}\\\\ &${}}'], ['Tuyển (hoac)', '\\hoac{&${}\\\\ &${}}'], ['Hệ phương trình (cases)', '\\begin{cases}\n\t${}\\\\\n\t${}\n\\end{cases}'], ['Biến đổi canh dấu = (aligned)', '$\\begin{aligned}[t]\n\t${A}&=${}\\\\\n\t&=${}\n\\end{aligned}$'], ['Nhiều dòng canh dấu = (align*)', '\\begin{align*}\n\t${A}&=${}\\\\\n\t&=${}\n\\end{align*}\n'], 0, ['Phân số', '\\dfrac{${}}{${}}'], ['Căn bậc hai', '\\sqrt{${}}'], ['Góc', '\\widehat{${ABC}}'], ['Độ', '^\\circ']],
+}
+// chèn xong thì hiện luôn danh sách file
+const fileCmd = (label, t) => ({label, type: 'function', boost: 3, apply: (v, c, a, b) => { snippet(t)(v, c, a, b); setTimeout(() => startCompletion(v), 30) }})
 const opts = [
+  fileCmd('\\input{}', '\\input{${}}'), fileCmd('\\include{}', '\\include{${}}'), fileCmd('\\includegraphics{}', '\\includegraphics[width=5cm]{${}}'),
   ...plain.map(c => ({label: '\\' + c, type: 'keyword'})),
   ...snip.map(([l, t]) => sc(t, {label: l, type: 'function', boost: 1})),
   ...Object.entries(envs).map(([k, [d, t]]) => sc(t, {label: '\\begin{' + k + '}', detail: d, type: 'class', boost: 2})),
 ]
-const envNames = [...Object.keys(envs), 'note', 'align*', 'equation*', 'cases', 'minipage', 'tcolorbox', 'scope', 'axis', 'document', 'yy', 'listEX', 'enumEX']
+const envNames = [...Object.keys(envs), 'align*', 'equation*', 'cases', 'minipage', 'tcolorbox', 'scope', 'axis', 'document', 'yy', 'listEX', 'enumEX']
+let words = {cmds: {}, envs: [], files: [], imgs: []}, all = opts, allEnvs = envNames
+export const setWords = w => { words = w; const seen = new Set(opts.map(o => o.label)); allEnvs = [...new Set([...envNames, ...w.envs])]
+  all = opts.concat(Object.entries(w.cmds).filter(([k, n]) => !(n ? seen.has(k + '{}') : seen.has(k)) || n && !seen.has(k)).map(([k, n]) => n ? sc(k + '{${}}'.repeat(n), {label: k + '{}'.repeat(n), type: 'function', detail: 'trong bài'}) : {label: k, type: 'keyword', boost: -1, detail: 'trong bài'}),
+    w.envs.filter(e => !envs[e]).map(e => sc(`\\begin{${e}}\n\t\${}\n\\end{${e}}`, {label: `\\begin{${e}}`, type: 'class', detail: 'trong bài', boost: 1}))) }
+const fold = s => s.toLowerCase()
 export function complete(ctx) {
   let m = ctx.matchBefore(/\\(begin|end)\{[\w*]*/)
   if (m) {
     const p = m.from + m.text.indexOf('{') + 1
-    if (m.text.startsWith('\\end')) { const o = openEnv(ctx.state, m.from); return {from: p, options: (o ? [o] : envNames).map(label => ({label, type: 'class'}))} }
-    return {from: p, options: envNames.map(label => ({label, type: 'class', apply: (v, c, a, b) => {
+    if (m.text.startsWith('\\end')) { const o = openEnv(ctx.state, m.from); return {from: p, options: (o ? [o] : allEnvs).map(label => ({label, type: 'class'}))} }
+    return {from: p, options: allEnvs.map(label => ({label, type: 'class', apply: (v, c, a, b) => {
       const after = v.state.sliceDoc(b, b + 1) === '}' ? 1 : 0, ind = /^\s*/.exec(v.state.doc.lineAt(a).text)[0]
       v.dispatch({changes: {from: a, to: b + after, insert: `${label}}\n${ind}\t\n${ind}\\end{${label}}`}, selection: {anchor: a + label.length + 2 + ind.length + 1}})
     }})), validFor: /^[\w*]*$/}
   }
+  if ((m = ctx.matchBefore(/\\(input|include|includegraphics)\s*(\[[^\]]*\])?\{[^{}]*/))) { const img = m.text.startsWith('\\includegr'), l = img ? words.imgs : words.files
+    return {from: m.from + m.text.indexOf('{') + 1, options: l.map(label => ({label, type: 'text', apply: (v, c, a, b) => { const after = v.state.sliceDoc(b, b + 1) === '}' ? 1 : 0; v.dispatch({changes: {from: a, to: b, insert: label}, selection: {anchor: a + label.length + after}}) }})), validFor: /^[^{}]*$/} }
+  // gõ nhầm / thay cho \ ở đầu một từ: vẫn gợi ý, nhận vào thì đổi thành \
+  if ((m = ctx.matchBefore(/(?:^|[\s{}$(,;])\/[a-zA-Z]{2,}/))) { const k = m.text.indexOf('/'), q = '\\' + fold(m.text.slice(k + 1)), o = all.filter(o => fold(o.label).startsWith(q)).sort((a, b) => (b.boost || 0) - (a.boost || 0) || a.label.length - b.label.length)
+    return o.length ? {from: m.from + k, options: o, filter: false} : null }
   m = ctx.matchBefore(/\\[a-zA-Z*]*/)
-  if (!m || (m.text.length < 3 && !ctx.explicit)) return null
-  const seen = new Set(opts.map(o => o.label)), own = []
+  if (!m || (m.text.length < 2 && !ctx.explicit)) return null
+  const seen = new Set(all.map(o => o.label)), own = []
   for (const k of ctx.state.sliceDoc(0, 400000).matchAll(/\\[a-zA-Z]{3,}/g)) if (!seen.has(k[0]) && k.index !== m.from) { seen.add(k[0]); own.push({label: k[0], type: 'variable', boost: -1}) }
-  return {from: m.from, options: opts.concat(own), validFor: /^\\[a-zA-Z*]*$/}
+  return {from: m.from, options: all.concat(own), validFor: /^\\[a-zA-Z*]*$/}
 }
 export function openEnv(st, pos) {
   const s = []

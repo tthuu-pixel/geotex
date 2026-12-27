@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,8 +28,11 @@ func fatalBox(s string) {
 	user32.NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(u16(s))), uintptr(unsafe.Pointer(u16("GeoTex"))), 0x10)
 }
 
-func hideWindow(c *exec.Cmd) {
+func hideWindow(c *exec.Cmd, low bool) {
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	if low { // chạy nền nhường máy cho việc soạn
+		c.SysProcAttr.CreationFlags |= 0x4000
+	}
 }
 
 func focusWindow() {
@@ -152,6 +156,59 @@ func runWindow(url string) {
 		time.Sleep(300 * time.Millisecond)
 		w.Dispatch(func() { user32.NewProc("ShowWindow").Call(mainHwnd, 3) })
 	}()
+	w.Run()
+}
+
+func hasWindow() bool { return mainWin != nil }
+
+type placement struct {
+	Len, Flags, Show uint32
+	Min, Max         [2]int32
+	Rect             [4]int32
+}
+
+// Cửa sổ chỉ có khung PDF, nhớ chỗ đặt của lần trước (kể cả ở màn hình thứ hai).
+func runViewer(url string) {
+	runtime.LockOSThread()
+	w := webview2.NewWithOptions(webview2.WebViewOptions{
+		AutoFocus:     true,
+		DataPath:      filepath.Join(os.Getenv("LOCALAPPDATA"), "GeoTex", "web"),
+		WindowOptions: webview2.WindowOptions{Title: "GeoTex PDF", Width: 900, Height: 960, IconId: 1, Center: true},
+	})
+	if w == nil {
+		return
+	}
+	defer w.Destroy()
+	hwnd := uintptr(w.Window())
+	save := filepath.Join(dataDir, "cua-so-pdf.json")
+	var p placement
+	if b, err := os.ReadFile(save); err == nil && json.Unmarshal(b, &p) == nil {
+		x, y := (p.Rect[0]+p.Rect[2])/2, p.Rect[1]+20
+		if m, _, _ := user32.NewProc("MonitorFromRect").Call(uintptr(unsafe.Pointer(&[4]int32{x - 40, y - 10, x + 40, y + 10})), 0); m != 0 && p.Rect[2]-p.Rect[0] > 200 {
+			p.Len = uint32(unsafe.Sizeof(p))
+			if p.Show != 3 {
+				p.Show = 1
+			}
+			user32.NewProc("SetWindowPlacement").Call(hwnd, uintptr(unsafe.Pointer(&p)))
+		}
+	}
+	w.Bind("datTieuDe", func(s string) { w.Dispatch(func() { w.SetTitle(s) }) })
+	w.Bind("dongCuaSo", func() { w.Dispatch(func() { w.Terminate() }) })
+	w.Bind("nhuongCuaSo", func() { user32.NewProc("AllowSetForegroundWindow").Call(^uintptr(0)) })
+	go func() {
+		last := placement{}
+		for {
+			time.Sleep(700 * time.Millisecond)
+			q := placement{}
+			q.Len = uint32(unsafe.Sizeof(q))
+			if r, _, _ := user32.NewProc("GetWindowPlacement").Call(hwnd, uintptr(unsafe.Pointer(&q))); r != 0 && q != last && q.Show != 2 {
+				last = q
+				b, _ := json.Marshal(q)
+				os.WriteFile(save, b, 0o644)
+			}
+		}
+	}()
+	w.Navigate(url)
 	w.Run()
 }
 

@@ -185,6 +185,11 @@ func routes(mux *http.ServeMux) {
 	handle(mux, "project", func(r pathReq) (any, error) { return project(r.Path), nil })
 	handle(mux, "search", searchFiles)
 	handle(mux, "compile", compile)
+	handle(mux, "bus-send", busSend)
+	handle(mux, "bus-recv", busRecv)
+	handle(mux, "viewer", openViewer)
+	handle(mux, "words", projectWords)
+	handle(mux, "focus", func(struct{}) (any, error) { focusWindow(); return M{"ok": true}, nil })
 	handle(mux, "update-check", checkUpdate)
 	handle(mux, "update", doUpdate)
 	handle(mux, "stop", func(struct{}) (any, error) { stopCompile(); return M{"ok": true}, nil })
@@ -206,6 +211,9 @@ func routes(mux *http.ServeMux) {
 		if strings.ToLower(filepath.Ext(p)) != ".pdf" {
 			http.Error(w, "forbidden", 403)
 			return
+		}
+		if q := heldPdf(p); q != "" {
+			p = q
 		}
 		b, err := os.ReadFile(p)
 		if err != nil {

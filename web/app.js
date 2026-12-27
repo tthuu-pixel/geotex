@@ -3,21 +3,20 @@ import {EditorState, Compartment, StateEffect, StateField, RangeSet} from '@code
 import {defaultKeymap, history, historyKeymap, indentWithTab, toggleComment, lineComment, lineUncomment, undo, redo, selectAll, selectLine, deleteLine, deleteToLineEnd, moveLineUp, moveLineDown, copyLineDown, indentMore, indentLess} from '@codemirror/commands'
 import {syntaxHighlighting, HighlightStyle, bracketMatching, foldGutter, foldKeymap, foldAll, unfoldAll, foldCode, unfoldCode, indentUnit} from '@codemirror/language'
 import {search, searchKeymap, openSearchPanel, highlightSelectionMatches, gotoLine, findNext, findPrevious, selectNextOccurrence, selectSelectionMatches} from '@codemirror/search'
-import {autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, snippet, startCompletion} from '@codemirror/autocomplete'
-import {latex, folding, complete, envs, symbols, openEnv, tag, names} from './tex.js'
+import {autocompletion, completionKeymap, closeBrackets, closeBracketsKeymap, snippet, startCompletion, acceptCompletion} from '@codemirror/autocomplete'
+import {latex, folding, complete, envs, more, symbols, openEnv, tag, names, setWords} from './tex.js'
 import {latexMenu, mathMenu, wizards, bib, panels} from './menus.js'
 import {ic, svg} from './icons.js'
 import {Pdf} from './pdf.js'
+import {h, tb, grip, client, listen, onPage, bars, ctxMenu, pdfMenu} from './pdfbar.js'
 
 const $ = s => document.querySelector(s), token = location.hash.slice(1), B = document.body
-const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e }
-const api = async (p, d = {}) => { let r; try { r = await fetch('/api/' + p, {method: 'POST', headers: {'X-Token': token}, body: JSON.stringify(d)}) } catch { throw Error('Mất kết nối với chương trình.') }
-  const j = await r.json(); if (j.error) throw Error(j.error); return j }
+const api = client(token)
 const base = p => p.split(/[\\/]/).pop(), dirOf = p => p.replace(/[\\/][^\\/]*$/, ''), norm = p => p.replace(/\//g, '\\').toLowerCase(), eq = (a, b) => !!a && !!b && norm(a) === norm(b)
 const say = (t, err) => { $('#stMsg').textContent = t; $('#stMsg').style.color = err ? '#ff8f86' : '' }
 const tryDo = f => async (...a) => { try { return await f(...a) } catch (e) { say(e.message, true) } }
 
-let cfg = {v: 2, recent: [], open: [], main: '', fixed: false, fs: 13, vars: {}, engine: '', wrap: true, nums: false, follow: false}, docs = [], cur = null, main = '', result = null, busy = false, seq = 0, engineOK = true
+let cfg = {v: 2, recent: [], open: [], main: '', fixed: false, fs: 13, vars: {}, engine: '', wrap: true, nums: false, follow: false, tach: false}, docs = [], cur = null, main = '', result = null, busy = false, bg = 0, bid = 0, seq = 0, engineOK = true
 const saveCfg = () => { clearTimeout(saveCfg.t); saveCfg.t = setTimeout(() => api('config', {...cfg, open: docs.filter(d => d.path).map(d => ({path: d.path, pos: (d === cur ? view.state : d.state).selection.main.head})), cur: cur?.path, main: cfg.fixed ? main : ''}).catch(() => {}), 400) }
 
 // ---------- trình soạn thảo ----------
@@ -28,8 +27,8 @@ const bmField = StateField.define({create: () => RangeSet.empty, update(v, tr) {
 const numC = new Compartment, nums = () => cfg.nums ? lineNumbers() : []
 const wrapC = new Compartment
 const exts = () => [bmField, gutter({class: 'cm-bm', markers: v => v.state.field(bmField)}), numC.of(nums()), foldGutter({markerDOM: o => h('span', {innerHTML: svg(o ? 'foldo' : 'foldc', 9, o ? 5 : 9)})}), folding, highlightSpecialChars(), history(), drawSelection(), EditorState.allowMultipleSelections.of(true), indentUnit.of('\t'), EditorState.tabSize.of(cfg.tab || 4), 
-  latex, syntaxHighlighting(hl), bracketMatching(), closeBrackets(), autocompletion({override: [complete], icons: false}), highlightActiveLine(), highlightActiveLineGutter(), highlightSelectionMatches(), search({top: false}), errField, wrapC.of(cfg.wrap ? EditorView.lineWrapping : []),
-  keymap.of([...closeBracketsKeymap, ...completionKeymap, ...historyKeymap, ...foldKeymap, ...defaultKeymap, indentWithTab]),
+  latex, syntaxHighlighting(hl), bracketMatching(), closeBrackets(), autocompletion({override: [complete], icons: false, activateOnTypingDelay: 60, maxRenderedOptions: 80}), highlightActiveLine(), highlightActiveLineGutter(), highlightSelectionMatches(), search({top: false}), errField, wrapC.of(cfg.wrap ? EditorView.lineWrapping : []),
+  keymap.of([{key: 'Tab', run: acceptCompletion}, ...closeBracketsKeymap, ...completionKeymap, ...historyKeymap, ...foldKeymap, ...defaultKeymap, indentWithTab]),
   EditorView.updateListener.of(u => { if (u.selectionSet && !u.docChanged && cfg.follow && !busy) { clearTimeout(pos.f); pos.f = setTimeout(() => toPdf(true), 350) } if (u.docChanged) { bUndo.disabled = false } if (u.docChanged && cur) { if (!cur.dirty) { cur.dirty = true; tabs() } recover() } if (u.selectionSet || u.docChanged) pos() }),
   EditorView.domEventHandlers({mousedown: (e, v) => { if (e.ctrlKey && e.button === 0) { const p = v.posAtCoords({x: e.clientX, y: e.clientY}); if (p != null) { e.preventDefault(); v.dispatch({selection: {anchor: p}}); const f = inputAt(p); f ? openInput(f) : toPdf(); return true } } }})]
 const view = new EditorView({parent: $('#ed')})
@@ -80,7 +79,8 @@ function tabs() { $('#tabs').replaceChildren(...docs.map(d => { const t = h('div
 function welcome() {}
 // ---------- file chính và cây cấu trúc ----------
 const pickMain = tryDo(async () => { const d = cur; if (!cfg.fixed && d?.path) { const m = (await api('findmain', {path: d.path})).main; if (d !== cur || cfg.fixed) return; if (m) setMain(m) } drawMain(); tree() })
-function setMain(m) { if (!eq(m, main)) { main = m; if (!eq(result?.main, m)) { const p = m.replace(/\.[^.\\/]+$/, '.pdf'); result = {main: m, pdf: p, messages: []}; showPdf(p, true); msgs() } } tabs(); drawMain() }
+function setMain(m) { if (!eq(m, main)) { main = m; if (!eq(result?.main, m)) { const p = m.replace(/\.[^.\\/]+$/, '.pdf'); result = {main: m, pdf: p, messages: [], segs: []}; showPdf(true); msgs() } } tabs(); drawMain(); getWords() }
+const getWords = () => { clearTimeout(getWords.t); getWords.t = setTimeout(() => main && api('words', {path: main}).then(setWords).catch(() => {}), 300) }
 const drawMain = () => { const e = $('#stRoot'); if (e) { e.textContent = cfg.fixed ? 'Root: ' + base(main) : 'Automatic'; e.title = main } }
 const folded = new Set, opened = new Set; let panel = 'structure'
 const row = (lv, icon, text, o = {}) => { const r = h('div', {className: 'row ' + (o.cls || ''), title: o.title || text}, h('span', {className: 'tw', innerHTML: o.tw || ''}), h('span', {className: 'ic', innerHTML: icon ? svg(icon, 17, 16) : ''}), h('span', {className: 't', textContent: text})); r.style.paddingLeft = lv + 'px'; if (o.on) r.onclick = o.on; if (o.fold) r.firstChild.onclick = e => { e.stopPropagation(); o.fold() }; return r }
@@ -92,6 +92,9 @@ const tree = tryDo(async () => { if (panel === 'structure' || panel === 'toc') {
 const goLine = n => { const l = view.state.doc.line(Math.min(n, view.state.doc.lines)); view.dispatch({selection: {anchor: l.from}, effects: EditorView.scrollIntoView(l.from, {y: 'center'})}); view.focus() }
 
 // ---------- biên dịch ----------
+const secs = ms => (ms / 1000).toFixed(1).replace('.', ',') + ' giây', bgSay = t => { $('#stBg').textContent = t }
+const report = r => { msgs(); $('#log').textContent = r.log; const e = r.messages.filter(m => m.kind === 'error').length
+  $('#msg').append(h('span', {className: r.ok && !e ? 'g' : 'e', textContent: r.stopped ? 'Process stopped by user' : r.ok && !e ? 'Process exited normally' : 'Process exited with error(s)'}), '\n'); return e }
 const build = tryDo(async (mode, sel) => {
   if (busy) return
   if (!engineOK && !cfg.engine) return say('Thiếu thư mục tex cạnh chương trình, cần cài lại.', true)
@@ -99,31 +102,51 @@ const build = tryDo(async (mode, sel) => {
   if (!(await saveAll())) return
   await pickMain()
   if (!main) return say('Chưa có file chính. Mở file có \\documentclass, hoặc dùng Options > Root Document.', true)
-  let done = false; const free = () => { if (!done) { done = true; busy = false; clearInterval(tick); bar() } }; busy = true; bar(); const t0 = Date.now(), tick = setInterval(async () => { const p = await api('poll', {files: {}}).catch(() => 0); if (!done && p) say(`Đang dựng ${mode === 'quick' ? 'phần đang soạn' : base(main)}... ${p.pages ? 'trang ' + p.pages + ', ' : ''}${Math.round((Date.now() - t0) / 1000)} giây`) }, 500)
-  say('Đang dựng...'); const eng = cfg.engine ? base(cfg.engine) : 'pdflatex.exe', put = (...x) => $('#msg').replaceChildren(...x); put(`Process started: ${eng} -synctex=1 -interaction=nonstopmode "${base(main).replace(/\.tex$/i, '')}".tex\n\n`)
+  const id = ++bid, whole = mode === 'full' || mode === 'fast', from = result
+  let done = false; const free = () => { if (!done) { done = true; busy = false; clearInterval(tick); bar() } }; busy = true; bg = 0; bgSay(''); bar(); const t0 = Date.now(), tick = setInterval(async () => { const p = await api('poll', {files: {}}).catch(() => 0); if (!done && p) say(`Đang dựng ${mode === 'quick' ? 'phần đang soạn' : base(main)}... ${p.pages ? 'trang ' + p.pages + ', ' : ''}${Math.round((Date.now() - t0) / 1000)} giây`) }, 500)
+  say('Đang dựng...'); const eng = cfg.engine ? base(cfg.engine) : 'pdflatex.exe', put = (...x) => $('#msg').replaceChildren(...x), run = mode => api('compile', {main, file: cur?.path || main, mode, engine: cfg.engine, sel: sel || ''}); put(`Process started: ${eng} -synctex=1 -interaction=nonstopmode "${base(main).replace(/\.tex$/i, '')}".tex\n\n`)
   try {
-    const r = await api('compile', {main, file: cur?.path || main, mode, engine: cfg.engine, sel: sel || ''}); free(); const old = result; if (mode !== 'preview') result = {...r, main}
-    const e = r.messages.filter(m => m.kind === 'error').length, s = (r.ms / 1000).toFixed(1).replace('.', ',') + ' giây'
-    if (mode === 'preview') { await drawPreview(r); result = old; say(r.ok ? 'Xem thử xong, ' + s + '.' : 'Đoạn này chưa chạy được: ' + (r.messages[0]?.hint || r.messages[0]?.text || ''), !r.ok); return }
-    msgs(); $('#log').textContent = r.log
-    $('#msg').append(h('span', {className: r.ok && !e ? 'g' : 'e', textContent: r.stopped ? 'Process stopped by user' : r.ok && !e ? 'Process exited normally' : 'Process exited with error(s)'}), '\n')
+    let r = await run(whole ? 'parts' : mode); if (r.skip) r = await run('once'); free(); const old = result; if (mode !== 'preview') result = {...r, segs: r.segs || [], main}
+    if (mode === 'preview') { await drawPreview(r); result = old; say(r.ok ? 'Xem thử xong, ' + secs(r.ms) + '.' : 'Đoạn này chưa chạy được: ' + (r.messages[0]?.hint || r.messages[0]?.text || ''), !r.ok); return }
+    if (r.parts?.length) $('#msg').append(`Chỉ dựng lại: ${r.parts.join(', ')}\n`)
+    const e = report(r)
     if (r.stopped) say('Đã dừng.'); else if (!r.ok) say('Không ra được PDF. Xem khung Thông báo.', true)
-    else say(`${e ? 'Đã ra PDF nhưng còn ' + e + ' lỗi' : 'Dựng xong'}, ${s}${r.runs > 1 ? ', ' + r.runs + ' lượt' : ''}${r.quick ? ', chỉ phần đang soạn' : ''}.` + (r.imported.length ? ' Đã lấy thêm gói: ' + r.imported.join(', ') + '.' : ''), !!e)
+    else say(`${e ? 'Đã ra PDF nhưng còn ' + e + ' lỗi' : r.parts?.length ? `Đã cập nhật ${r.parts.length > 3 ? r.parts.length + ' file' : r.parts.join(', ')}` : 'Dựng xong'}, ${secs(r.ms)}${r.runs > 1 ? ', ' + r.runs + ' lượt' : ''}${r.quick ? ', chỉ phần đang soạn' : ''}.` + (r.imported.length ? ' Đã lấy thêm gói: ' + r.imported.join(', ') + '.' : ''), !!e)
     if (e) { B.classList.remove('noout'); outTab('logp') }
-    if (r.ok) { B.classList.remove('nopdf'); await showPdf(r.pdf); toPdf(true) }
-  } finally { free(); tree() }
+    if (r.segs?.length === 0 && !r.ok) result.pdf = from?.pdf || r.pdf
+    if (r.ok || r.segs?.length) { B.classList.remove('nopdf'); await showPdf(); toPdf(true) }
+    if (whole && r.again && !r.stopped) finish(id)
+  } finally { free(); tree(); getWords() }
 })
-const stop = () => busy && api('stop')
+// Bản đủ (số trang, mục lục, tham chiếu của cả bài) chạy nền; dựng tiếp thì lượt nền này tự dừng.
+async function finish(id) {
+  const m = main, t0 = Date.now(); bg = id; bar(); const all = pdf.pages.length, tick = setInterval(async () => { if (bg !== id) return clearInterval(tick); const p = await api('poll', {files: {}}).catch(() => 0); if (bg === id && !busy && p) bgSay(`Đang hoàn thiện cả bài ở nền: trang ${p.pages}${all ? '/' + all : ''}`) }, 700)
+  try { const r = await api('compile', {main: m, file: m, mode: 'full', engine: cfg.engine, sel: '', bg: true}); if (bg !== id || !eq(m, main)) return; bg = 0; bgSay('')
+    if (r.stopped) return say('Đã dừng lượt chạy nền. PDF lưu trên đĩa vẫn là bản trước.')
+    result = {...r, segs: [], main: m}; $('#msg').append(`Bản đủ: ${r.runs} lượt, ${secs(Date.now() - t0)}\n`); const e = report(r); if (!busy) say(e ? `Bản đủ đã xong nhưng còn ${e} lỗi.` : `Bản đủ đã xong, ${secs(Date.now() - t0)}.`, !!e); if (r.ok) await showPdf()
+  } catch (e) { if (bg === id) { bg = 0; bgSay(''); say(e.message, true) } } finally { clearInterval(tick); if (bg === id) bg = 0; bar() }
+}
+const stop = () => (busy || bg) && api('stop')
 function msgs() { const m = result?.messages || [], o = {error: 0, warning: 1, box: 2}, name = {error: 'error', warning: 'warning', box: 'bad box'}
   $('#errs').hidden = !m.length; $('#errs').replaceChildren(h('table', {className: 'tb'}, h('tr', {}, ...['File', 'Type', 'Line', 'Message'].map(t => h('th', {textContent: t}))), ...[...m].sort((a, b) => o[a.kind] - o[b.kind]).slice(0, 400).map(x => { const r = h('tr', {className: x.kind}, h('td', {textContent: x.file ? base(x.file) : '', title: x.file}), h('td', {textContent: name[x.kind]}), h('td', {textContent: x.line ? 'line ' + x.line : ''}), h('td', {}, x.text + (x.detail ? '  ' + x.detail : ''), ...(x.hint ? [h('i', {textContent: x.hint})] : []))); r.onclick = () => x.file && !getSelection().toString() && tryDo(open)(x.file, x.line); return r }))); markErr() }
 const markErr = () => cur && view.dispatch({effects: setErr.of([...new Set((result?.messages || []).filter(m => m.kind === 'error' && m.line && eq(m.file, cur.path)).map(m => m.line))])})
 const jump = (kind, dir) => () => { const e = (result?.messages || []).filter(m => m.kind === kind && m.file && m.line); if (!e.length) return say(kind === 'error' ? 'Không có lỗi nào.' : 'Không có mục nào.'); const k = 'at' + kind; jump[k] = ((jump[k] ?? (dir > 0 ? -1 : 0)) + dir + e.length) % e.length; const m = e[jump[k]]; tryDo(open)(m.file, m.line); say(m.hint || m.text, kind === 'error') }
 
 // ---------- PDF ----------
-const pdf = new Pdf($('#pdf'), {page: n => { const i = $('#pgno'); if (i && document.activeElement !== i) i.value = n; $('#pgall') && ($('#pgall').textContent = 'of ' + pdf.pages.length, $('#pgst').textContent = pdf.pages.length ? `Page ${n} of ${pdf.pages.length}` : '', $('#zv').textContent = pdf.scale ? Math.round(pdf.scale * 75) + '%' : '', $('#zr').value = Math.round((pdf.scale || 1) * 75)) },
-  click: tryDo(async (page, x, y) => { const r = await api('inverse', {pdf: result.pdf, main: result.main, page, x, y}); await open(r.file, r.line) })})
-const showPdf = async (p, quiet) => { try { const r = await fetch('/api/pdf?path=' + encodeURIComponent(p), {headers: {'X-Token': token}}); if (!r.ok) throw Error(await r.text()); await pdf.load(new Uint8Array(await r.arrayBuffer())) } catch (e) { if (quiet) { pdf.gen++; pdf.pages = []; pdf.box.replaceChildren(h('p', {className: 'empty', textContent: ''})) } else say('Không mở được PDF: ' + e.message, true) } }
-const toPdf = tryDo(async quiet => { if (!cur?.path || !result?.pdf || !pdf.pages.length) return; try { const l = view.state.doc.lineAt(view.state.selection.main.head).number; if (quiet && (view.state.selection.main.head === 0 || eq(cur.path, result.main))) return; const r = await api('forward', {pdf: result.pdf, main: result.main, file: cur.path, line: l}); pdf.mark(r.page, r.x, r.y, r.w, r.h) } catch (e) { if (!quiet) throw e } })
+let tach = false, xpage = 1
+const toXem = msg => api('bus-send', {who: 'xem', msg}), goSource = tryDo(async q => { const r = await api('inverse', {pdf: q.src, main: result.main, page: q.page, x: q.x, y: q.y}); await open(r.file, r.line) })
+const pdf = new Pdf($('#pdf'), {page: onPage(() => pdf), click: goSource, menu: (x, y, q) => ctxMenu(x, y, pdfMenu(pdf, q && (() => goSource(q)), [['Build & View', 'F5', () => build('full')], ['Windowed Viewer', '', () => detach()], ['External Viewer', '', () => result?.pdf && api('shell', {path: result.pdf})]]))})
+const showPdf = async quiet => { const {pdf: p, segs = [], main: m} = result; if (tach) return toXem({t: 'load', pdf: p, segs, main: m, quiet, go: xpage}); try { await pdf.open(token, p, segs) } catch (e) { if (quiet) pdf.clear(); else say('Không mở được PDF: ' + e.message, true) } }
+const toPdf = tryDo(async quiet => { if (!cur?.path || !result?.pdf || !tach && !pdf.pages.length) return; const at = view.state.selection.main.head, line = view.state.doc.lineAt(at).number; if (quiet && (at === 0 || eq(cur.path, result.main))) return
+  const segs = result.segs || []; let err
+  for (const src of [...new Set(segs.map(s => s.pdf)), result.pdf]) { let r; try { r = await api('forward', {pdf: src, main: result.main, file: cur.path, line}) } catch (e) { err = e; continue }
+    const inSeg = segs.some(s => s.pdf === src && s.from <= r.page && r.page < s.from + s.n); if (src !== result.pdf && !inSeg || src === result.pdf && segs.some(s => s.a <= r.page && r.page <= s.b)) continue
+    const m = {src, page: r.page, x: r.x, y: r.y, w: r.w, h: r.h}; return tach ? toXem({t: 'mark', at: m}) : pdf.mark(m) }
+  if (!quiet) throw err || Error('Phần này không có trong bản PDF đang xem.') })
+const setTach = on => { tach = on; cfg.tach = on; B.classList.toggle('tach', on); saveCfg(); if (!on && result?.pdf) showPdf(true).then(() => { pdf.layout(); pdf.go(xpage) }) }
+const detach = tryDo(async () => { if (tach) return; xpage = pdf.pages.length ? pdf.current() : 1; const {win} = await api('viewer'); if (!win) window.open('xem.html#' + token, 'geotex-xem', 'width=900,height=960'); B.classList.remove('pdfbig'); setTach(true) })
+const attach = () => tach && toXem({t: 'close'})
+listen(api, 'chinh', async m => { if (m.t === 'ready') { if (tach && result?.pdf) { await showPdf(true); toPdf(true) } } else if (m.t === 'page') xpage = m.n; else if (m.t === 'closed') { if (tach) setTach(false) } else if (m.t === 'goto') { await tryDo(open)(m.file, m.line); api('focus') } else if (m.t === 'key') keys[m.k]?.() })
 
 // ---------- hộp thoại, menu, thanh công cụ ----------
 const ask = (title, text, btns) => new Promise(res => { const done = v => { $('#modal').hidden = true; removeEventListener('keydown', k, true); res(v); view.focus() }, k = e => { if (e.key === 'Escape') { e.preventDefault(); done() } }
@@ -142,7 +165,7 @@ const fixMain = () => { if (!cur?.path) return say('Lưu file trước đã.', t
 const autoMain = () => { cfg.fixed = false; pickMain(); saveCfg(); drawMain() }
 const pickEngine = tryDo(async () => { const p = (await api('dialog', {kind: 'exe', dir: '', name: ''})).paths; if (p?.length) { cfg.engine = p[0]; saveCfg() } return cfg.engine })
 const table = rows => h('table', {}, ...rows.map(r => h('tr', {}, h('td', {}, h('b', {textContent: r[0]})), h('td', {textContent: r[1]}))))
-const keysHelp = () => ask('Phím tắt', table([['F5', 'Build & View: dựng đủ lượt và xem PDF'], ['F6', 'Compile: dựng nhanh một lượt'], ['F7', 'View: đến đúng chỗ đang soạn trong PDF'], ['Shift+F6', 'Chỉ dựng file đang soạn, hợp với sách và bộ đề dài'], ['Alt+P', 'Xem thử đoạn đang chọn'], ['Ctrl+bấm trong bài', 'Đến PDF; bấm vào \\input{...} thì mở file đó'], ['Bấm đúp trong PDF', 'Về đúng dòng trong bài'], ['Ctrl+Shift+↓ / ↑', 'Lỗi kế tiếp / lỗi trước'], ['Ctrl+T, Ctrl+U', 'Thêm bớt dấu %'], ['Alt+Enter', 'Đóng môi trường đang mở'], ['Esc', 'Dừng dựng']]), [['OK']])
+const keysHelp = () => ask('Phím tắt', table([['F5', 'Build & View: dựng đủ lượt và xem PDF'], ['F6', 'Compile: như F5'], ['F7', 'View: đến đúng chỗ đang soạn trong PDF'], ['Shift+F6', 'Chỉ dựng file đang soạn, hợp với sách và bộ đề dài'], ['Alt+P', 'Xem thử đoạn đang chọn'], ['Ctrl+bấm trong bài', 'Đến PDF; bấm vào \\input{...} thì mở file đó'], ['Bấm chuột phải trong PDF', 'Go to Source: về đúng dòng trong bài (bấm đúp cũng được)'], ['Tab hoặc Enter', 'Nhận lệnh đang gợi ý; Ctrl+Space để gọi gợi ý'], ['Ctrl+Shift+↓ / ↑', 'Lỗi kế tiếp / lỗi trước'], ['Ctrl+T, Ctrl+U', 'Thêm bớt dấu %'], ['Alt+Enter', 'Đóng môi trường đang mở'], ['Esc', 'Dừng dựng']]), [['OK']])
 const configure = tryDo(async () => { const c = (k, t) => { const i = h('input', {type: 'checkbox', checked: !!cfg[k]}); i.onchange = () => { cfg[k] = i.checked; apply() }; return h('label', {}, i, t) }
   const n = h('input', {type: 'number', value: cfg.fs, min: 8, max: 40, style: 'width:60px', onchange: e => { cfg.fs = +e.target.value || 13; apply() }}), en = h('span', {textContent: cfg.engine || 'bộ LaTeX đi kèm'})
   const apply = () => { view.dispatch({effects: [wrapC.reconfigure(cfg.wrap ? EditorView.lineWrapping : []), numC.reconfigure(nums())]}); $('#ed').style.setProperty('--fs', cfg.fs + 'px'); view.requestMeasure(); saveCfg() }
@@ -159,7 +182,7 @@ const clip = what => tryDo(async () => { if (!cur) return; const s = view.state.
 const delWord = v => { const p = v.state.selection.main.head, l = v.state.doc.lineAt(p); for (const m of l.text.matchAll(/\\?[\p{L}\d@]+\*?|\S/gu)) if (l.from + m.index <= p && l.from + m.index + m[0].length >= p) { v.dispatch({changes: {from: l.from + m.index, to: l.from + m.index + m[0].length}}); break } }
 const bmToggle = cmd(v => { v.dispatch({effects: setBm.of(v.state.doc.lineAt(v.state.selection.main.head).from)}); if (panel === 'bookmarks') tree() })
 const preview = () => { if (!cur) return; let s = view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to); if (!s.trim()) { const p = view.state.selection.main.head, d = view.state.doc.toString(), e = openEnv(view.state, p); if (!e || e === 'document') return say('Chọn đoạn cần xem thử trước.', true); const a = d.lastIndexOf(`\\begin{${e}}`, p), b = d.indexOf(`\\end{${e}}`, p); if (a < 0 || b < 0) return; s = d.slice(a, b + e.length + 6) } build('preview', s) }
-const drawPreview = async r => { B.classList.remove('noout'); outTab('prev'); const box = $('#prev'); if (!r.ok) return box.replaceChildren(h('div', {className: 'note', textContent: r.messages.map(m => m.hint || m.text)[0] || 'Preview failed.'})); const q = await fetch('/api/pdf?path=' + encodeURIComponent(r.pdf), {headers: {'X-Token': token}}); box.replaceChildren(await Pdf.first(new Uint8Array(await q.arrayBuffer()))) }
+const drawPreview = async r => { B.classList.remove('noout'); outTab('prev'); const box = $('#prev'); if (!r.ok) return box.replaceChildren(h('div', {className: 'note', textContent: r.messages.map(m => m.hint || m.text)[0] || 'Preview failed.'})); box.replaceChildren(await Pdf.first(await Pdf.fetch(token, r.pdf))) }
 const findAll = tryDo(async () => { const s = view.state.selection.main, i = h('input', {type: 'text', value: s.empty ? '' : view.state.sliceDoc(s.from, s.to), style: 'width:340px'}), c = h('input', {type: 'checkbox'}); setTimeout(() => { i.focus(); i.select() }); i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#modal .p').click() } }
   if (!await ask('Find in All Files', h('div', {}, i, h('label', {}, c, 'Match Case')), [['Cancel'], ['Find', 1]]) || !i.value) return; await saveAll(); const {hits} = await api('search', {main: main || cur?.path, query: i.value, case: c.checked})
   B.classList.remove('noout'); outTab('found'); $('#found').replaceChildren(h('table', {className: 'tb'}, h('tr', {}, ...['File', 'Line', 'Text'].map(t => h('th', {textContent: t}))), ...hits.map(x => h('tr', {onclick: () => tryDo(open)(x.file, x.line)}, h('td', {textContent: base(x.file)}), h('td', {textContent: x.line}), h('td', {textContent: x.text})))));say(`Tìm thấy ${hits.length} chỗ.`) })
@@ -168,6 +191,8 @@ const nextDoc = n => () => docs.length > 1 && show(docs[(docs.indexOf(cur) + n +
 const full = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
 const eol = v => () => { if (cur) { cur.eol = v; cur.dirty = true; tabs() } }
 const chk = (t, f, on) => [t, '', on, f]
+const own = t => cmd(v => { const s = v.state.selection.main, l = v.state.doc.lineAt(s.head), ind = /^\s*/.exec(l.text)[0], blank = !l.text.trim(); v.dispatch(blank ? {changes: {from: l.from + ind.length, to: l.to, insert: t}, selection: {anchor: l.from + ind.length + t.length}} : {changes: {from: l.to, insert: '\n' + ind + t}, selection: {anchor: l.to + 1 + ind.length + t.length}}) })
+const moreItems = l => l.map(i => i === 0 ? 0 : Array.isArray(i[1]) ? [i[0], moreItems(i[1])] : [i[0], '', i[2] ? own(i[1]) : insert(i[1])])
 const menu = [
   ['File', () => [['New', 'Ctrl+N', newDoc], 0, ['Open...', 'Ctrl+O', openDlg], ['Open Recent', cfg.recent.map(p => [p, '', () => tryDo(open)(p)])], 0, ['Save', 'Ctrl+S', tryDo(() => save())], ['Save As...', 'Ctrl+Alt+S', tryDo(() => save(cur, true))], ['Save All', 'Ctrl+Shift+S', tryDo(saveAll)], 0, ['Revert to saved...', '', tryDo(async () => cur?.path && await ask('Revert to saved', 'Bỏ các thay đổi chưa lưu và nạp lại bản trên đĩa?', [['Cancel'], ['OK', 1]]) && reload(cur))], 0, ['Copy filename to clipboard', '', () => cur && navigator.clipboard.writeText(cur.path)], ['Copy root filename to clipboard', '', () => navigator.clipboard.writeText(main)], ['Open Containing Folder', '', () => cur?.path && api('shell', {path: cur.path})], 0, ['Close', 'Ctrl+W', () => close()], ['Close All', '', closeAll], 0, ['Exit', 'Ctrl+Q', tryDo(async () => { await pushRecover(); window.dongCuaSo ? window.dongCuaSo() : window.close() })]]],
   ['Edit', () => [['Undo', 'Ctrl+Z', cmd(undo)], ['Redo', 'Ctrl+Y', cmd(redo)], 0, ['Cut', 'Ctrl+X', clip('cut')], ['Copy', 'Ctrl+C', clip('copy')], ['Paste', 'Ctrl+V', clip('paste')], ['Selection', [['Select All', 'Ctrl+A', cmd(selectAll)], ['Select All Occurrences', '', cmd(selectSelectionMatches)], ['Expand Selection to Word', 'Ctrl+D', cmd(selectNextOccurrence)], ['Expand Selection to Line', 'Ctrl+L', cmd(selectLine)]]], ['Line Operations', [['Delete Line', 'Ctrl+K', cmd(deleteLine)], ['Delete To End Of Line', 'Ctrl+Delete', cmd(deleteToLineEnd)], ['Move Line Up', 'Alt+ArrowUp', cmd(moveLineUp)], ['Move Line Down', 'Alt+ArrowDown', cmd(moveLineDown)], ['Duplicate Line', '', cmd(copyLineDown)]]], ['Text Operations', [['To Lowercase', '', mapSel(t => t.toLocaleLowerCase('vi'))], ['To Uppercase', '', mapSel(t => t.toLocaleUpperCase('vi'))]]], 0,
@@ -175,8 +200,8 @@ const menu = [
   ['Idefix', () => [['Erase Word/Cmd/Env', 'Alt+Delete', cmd(delWord)], 0, ['Preview Selection/Parentheses', 'Alt+P', preview], ['Clear Inline Preview', '', () => $('#prev').replaceChildren()], 0, ['Toggle Comment', 'Ctrl+T', cmd(toggleComment)], ['Comment', '', cmd(lineComment)], ['Uncomment', 'Ctrl+U', cmd(lineUncomment)], ['Indent', '', cmd(indentMore)], ['Unindent', '', cmd(indentLess)], 0, ['Go to', [['Previous Error', 'Ctrl+Shift+ArrowUp', jump('error', -1)], ['Next Error', 'Ctrl+Shift+ArrowDown', jump('error', 1)], ['Previous Warning', 'Ctrl+Alt+ArrowUp', jump('warning', -1)], ['Next Warning', 'Ctrl+Alt+ArrowDown', jump('warning', 1)], ['Previous Bad Box', 'Alt+Shift+ArrowUp', jump('box', -1)], ['Next Bad Box', 'Alt+Shift+ArrowDown', jump('box', 1)]]], ['Complete', [['Normal', 'Ctrl+Space', panelCmd(startCompletion)], ['Close latest open delimiter or environment', 'Alt+Enter', cmd(closeEnv)]]], 0, ['Refresh Structure', '', () => tree()]]],
   ['Tools', () => [['Build && View'.replace('&&', '&'), 'F5', () => build('full')], ['Compile', 'F6', () => build('fast')], ['View', 'F7', () => toPdf()], ['Compile Current File Only', 'Shift+F6', () => build('quick')], ['Stop Compile', '', stop], 0, ['Commands', [['PDFLaTeX', '', () => build('fast')], ['View PDF', '', () => result?.pdf && api('shell', {path: result.pdf})]]], 0, ['Clean Auxiliary Files...', '', cleanAux], 0, ['View Log', '', () => { B.classList.remove('noout'); outTab('logp'); drawTog() }]]],
   ['LaTeX', () => ins(latexMenu)], ['Math', () => ins(mathMenu)], ['Wizards', () => ins(wizards)], ['Bibliography', () => ins(bib)],
-  ['Macros', () => Object.values(envs).map(([n, t], i) => [n, i < 9 ? 'Shift+F' + [1, 2, 4, 5, 7, 8, 9, 10, 11][i] : '', insert(t)])],
-  ['View', () => [['Previous Document', 'Ctrl+PageUp', nextDoc(-1)], ['Next Document', 'Ctrl+PageDown', nextDoc(1)], ['Open Documents', docs.map(d => chk(d.name, d === cur, () => show(d)))], ['Focus Editor', 'Ctrl+Alt+ArrowLeft', () => view.focus()], ['Focus Viewer', 'Ctrl+Alt+ArrowRight', () => $('#pdf').focus()], 0, ['Show', [chk('Structure', !cfg.noside, toggle('noside')), chk('Messages / Log File', !cfg.noout, toggle('noout')), chk('PDF Viewer', !cfg.nopdf, toggle('nopdf')), chk('Statusbar', !cfg.nostat, toggle('nostat'))]], 0, [B.classList.contains('pdfbig') ? 'Show embedded PDF small' : 'Show embedded PDF large', '', () => B.classList.toggle('pdfbig')], ['Close Element', 'Escape', () => {}], 0, ['Collapse', [['Everything', '', cmd(foldAll)], ['Nearest Block', '', cmd(foldCode)]]], ['Expand', [['Everything', '', cmd(unfoldAll)], ['Nearest Block', '', cmd(unfoldCode)]]], 0, ['Editor Zoom', [['Zoom In', 'Ctrl+=', font(1)], ['Zoom Out', 'Ctrl+-', font(-1)], ['Reset Zoom', 'Ctrl+0', font(0)]]], ['Full Screen', 'F11', full]]],
+  ['Macros', () => Object.values(envs).map(([n, t], i) => [n, i < 9 ? 'Shift+F' + [1, 2, 4, 5, 7, 8, 9, 10, 11][i] : '', insert(t)]).concat([0, ['Chia cột', moreItems(more.cot)], ['Phương án trả lời', moreItems(more.pa)], ['Ẩn, hiện lời giải và đáp án', moreItems(more.dapan)], ['Bảng', moreItems(more.bang)], ['Công thức', moreItems(more.ct)]])],
+  ['View', () => [['Previous Document', 'Ctrl+PageUp', nextDoc(-1)], ['Next Document', 'Ctrl+PageDown', nextDoc(1)], ['Open Documents', docs.map(d => chk(d.name, d === cur, () => show(d)))], ['Focus Editor', 'Ctrl+Alt+ArrowLeft', () => view.focus()], ['Focus Viewer', 'Ctrl+Alt+ArrowRight', () => $('#pdf').focus()], 0, ['Show', [chk('Structure', !cfg.noside, toggle('noside')), chk('Messages / Log File', !cfg.noout, toggle('noout')), chk('PDF Viewer', !cfg.nopdf, toggle('nopdf')), chk('Statusbar', !cfg.nostat, toggle('nostat'))]], 0, [B.classList.contains('pdfbig') ? 'Show embedded PDF small' : 'Show embedded PDF large', '', () => B.classList.toggle('pdfbig')], tach ? ['Embedded Viewer', '', attach] : ['Windowed Viewer', '', () => detach()], ['Close Element', 'Escape', () => {}], 0, ['Collapse', [['Everything', '', cmd(foldAll)], ['Nearest Block', '', cmd(foldCode)]]], ['Expand', [['Everything', '', cmd(unfoldAll)], ['Nearest Block', '', cmd(unfoldCode)]]], 0, ['Editor Zoom', [['Zoom In', 'Ctrl+=', font(1)], ['Zoom Out', 'Ctrl+-', font(-1)], ['Reset Zoom', 'Ctrl+0', font(0)]]], ['Full Screen', 'F11', full]]],
   ['Options', () => [['Configure GeoTex...', '', configure], 0, ['Root Document', [chk('Detect Automatically', !cfg.fixed, autoMain), chk('Set Current Document As Explicit Root', cfg.fixed, fixMain)]]]],
   ['Help', () => [['Keyboard Shortcuts...', 'F1', keysHelp], ['Check for Updates...', '', () => update(true)], ['About GeoTex...', '', about]]],
 ]
@@ -198,17 +223,25 @@ addEventListener('keydown', e => { if (!$('#modal').hidden) return; const k = [e
   if (k === 'ctrl+p' || k === 'f12') return e.preventDefault()
   if (keys[k]) { e.preventDefault(); e.stopPropagation(); keys[k]() } }, true)
 addEventListener('contextmenu', e => e.preventDefault())
+view.dom.addEventListener('contextmenu', e => { if (!cur) return; const p = view.posAtCoords({x: e.clientX, y: e.clientY}), s = view.state.selection.main; if (p != null && (p < s.from || p > s.to)) view.dispatch({selection: {anchor: p}}); const f = p != null && inputAt(p)
+  ctxMenu(e.clientX, e.clientY, [f ? ['Open ' + base(f), '', () => openInput(f)] : ['Go to PDF', 'F7', () => toPdf()], 0, ['Cut', 'Ctrl+X', clip('cut')], ['Copy', 'Ctrl+C', clip('copy')], ['Paste', 'Ctrl+V', clip('paste')], ['Select All', 'Ctrl+A', cmd(selectAll)], 0, ['Toggle Comment', 'Ctrl+T', cmd(toggleComment)], ['Preview Selection', 'Alt+P', preview]]) })
 
-const tb = (icon, title, f, sz) => h('button', {className: 'ib', title, onclick: f, innerHTML: svg(icon, sz)}), grip = () => h('span', {className: 'grip'}), end = () => h('span', {className: 'end'})
+const end = () => h('span', {className: 'end'})
+function quickBar() { const b = (t, title, f, cls = '') => h('button', {className: 'tx ' + cls, title, textContent: t, onclick: f}), e = k => insert(envs[k][1])
+  const dd = (t, title, l) => { const d = h('div', {className: 'dd'}), x = b(t, title, null, 'ar'); x.onmousedown = ev => { ev.preventDefault(); openMenu === d ? shut() : drop(d, () => moreItems(l)) }; d.append(x); return d }
+  return [grip(), b('ex', 'Câu trắc nghiệm  \\begin{ex}  (Shift+F1)', e('ex')), b('bt', 'Bài tự luận  \\begin{bt}  (Shift+F2)', e('bt')), b('vd', 'Ví dụ  \\begin{vd}  (Shift+F4)', e('vd')), b('Dạng', 'Dạng toán  \\begin{dang}  (Shift+F5)', e('dang')), end(),
+    grip(), b('Lí thuyết', 'Tóm tắt lí thuyết  \\begin{tomtat}  (Shift+F7)', e('tomtat')), b('Lưu ý', 'Lưu ý  \\begin{luuy}  (Shift+F8)', e('luuy')), b('Nhận xét', 'Nhận xét  \\begin{nx}  (Shift+F9)', e('nx')), end(),
+    grip(), b('a) b)', 'Danh sách a), b), c)  \\begin{enumerate}  (Shift+F10)', e('enumerate')), b('•', 'Danh sách chấm tròn  \\begin{itemize}  (Shift+F11)', e('itemize')), dd('Cột', 'Chia cột', more.cot), end(),
+    grip(), dd('Phương án', 'Phương án trả lời', more.pa), b('Lời giải', '\\loigiai{...}', insert(more.loigiai)), b('Chữ | hình', 'Chữ bên trái, hình bên phải  \\immini', insert(more.immini)), dd('Đáp án', 'Ẩn hoặc hiện lời giải, đáp án', more.dapan), end(),
+    grip(), b('TikZ', 'Hình TikZ', e('tikzpicture')), dd('Bảng', 'Bảng', more.bang), b('Giữa', 'Canh giữa  \\begin{center}', e('center')), dd('Công thức', 'Hệ, biến đổi, phân số...', more.ct)] }
 const bSave = tb('save', 'Save', tryDo(() => save())), bStop = tb('stop', 'Stop Compile', stop), bGo = [tb('build', 'Build & View (F5)', () => build('full')), tb('run', 'Compile (F6)', () => build('fast'))], bUndo = tb('undo', 'Undo', cmd(undo)), bRedo = tb('redo', 'Redo', cmd(redo))
-$('#tools').append(grip(), tb('new', 'New', newDoc), tb('open', 'Open...', openDlg), bSave, tb('closef', 'Close', () => close()), end(), grip(), bUndo, bRedo, tb('copy', 'Copy', clip('copy')), tb('cut', 'Cut', clip('cut')), tb('paste', 'Paste', clip('paste')), end(), grip(), ...bGo, bStop, tb('view', 'View (F7)', () => toPdf()), tb('log', 'View Log', () => { B.classList.remove('noout'); outTab('logp'); drawTog() }))
-const bar = () => { bGo.forEach(b => b.disabled = busy); bStop.classList.toggle('act', busy); bStop.innerHTML = svg(busy ? 'stopon' : 'stop') }; bar()
-$('#pdfbar').append(grip(), tb('ext', 'External Viewer', () => result?.pdf && api('shell', {path: result.pdf})), tb('first', 'First Page', () => pdf.go(1)), tb('prev', 'Previous Page', () => pdf.go(pdf.current() - 1)), h('input', {type: 'text', id: 'pgno', onchange: e => { pdf.go(+e.target.value || 1); e.target.blur() }}), h('span', {id: 'pgall'}), tb('next', 'Next Page', () => pdf.go(pdf.current() + 1)), tb('last', 'Last Page', () => pdf.go(pdf.pages.length)), tb('fitw', 'Fit to Width', () => pdf.setZoom('w')), tb('fitp', 'Fit to Window', () => pdf.setZoom('p')), tb('big', 'Enlarge Viewer', () => B.classList.toggle('pdfbig')))
+$('#tools').append(grip(), tb('new', 'New', newDoc), tb('open', 'Open...', openDlg), bSave, tb('closef', 'Close', () => close()), end(), grip(), bUndo, bRedo, tb('copy', 'Copy', clip('copy')), tb('cut', 'Cut', clip('cut')), tb('paste', 'Paste', clip('paste')), end(), grip(), ...bGo, bStop, tb('view', 'View (F7)', () => toPdf()), tb('log', 'View Log', () => { B.classList.remove('noout'); outTab('logp'); drawTog() }), end(), ...quickBar())
+const bar = () => { bGo.forEach(b => b.disabled = busy); bStop.classList.toggle('act', busy || !!bg); bStop.innerHTML = svg(busy || bg ? 'stopon' : 'stop') }; bar()
 const bFollow = tb('follow', 'Cursor follows Scrolling: tự nhảy PDF theo chỗ đang soạn', () => { cfg.follow = !cfg.follow; bFollow.classList.toggle('on', cfg.follow); saveCfg() })
-$('#pdfstat').append(bFollow, h('i'), h('span', {id: 'pgst'}), h('span', {className: 'sp'}), tb('minus', 'Zoom Out', () => pdf.setZoom(pdf.scale / 1.15)), h('input', {type: 'range', id: 'zr', min: 25, max: 300, title: 'Zoom', oninput: e => pdf.setZoom(e.target.value / 75)}), tb('plus', 'Zoom In', () => pdf.setZoom(pdf.scale * 1.15)), h('span', {id: 'zv'}))
+bars(pdf, () => result?.pdf && api('shell', {path: result.pdf}), [tb('big', 'Enlarge Viewer', () => B.classList.toggle('pdfbig')), tb('win', 'Windowed Viewer: tách khung PDF ra cửa sổ riêng', () => detach())], [bFollow, h('i')])
 const tg = [['noside', 'pside', 'Show Side Panel'], ['noout', 'pout', 'Show Messages']].map(([c, i, t]) => { const b = h('button', {className: 'tg', title: t, innerHTML: svg(i, 16, 14), onclick: toggle(c)}); b._c = c; return b })
 const drawTog = () => tg.forEach(b => b.classList.toggle('on', !B.classList.contains(b._c)))
-$('#status').append(tg[0], h('i'), tg[1], h('i'), h('span', {id: 'stMsg'}), h('button', {id: 'stUp', className: 'pb', hidden: true, onclick: () => installUpdate()}), h('span', {className: 'r', id: 'stEnc', textContent: 'UTF-8'}), h('span', {className: 'r', id: 'stRoot', textContent: 'Automatic'}))
+$('#status').append(tg[0], h('i'), tg[1], h('i'), h('span', {id: 'stMsg'}), h('span', {id: 'stBg'}), h('button', {id: 'stUp', className: 'pb', hidden: true, onclick: () => installUpdate()}), h('span', {className: 'r', id: 'stEnc', textContent: 'UTF-8'}), h('span', {className: 'r', id: 'stRoot', textContent: 'Automatic'}))
 // thanh bên trái
 const cmdList = k => () => $('#sidebox').replaceChildren(...panels[k][1].map(t => row(4, '', t.replaceAll('↵', ' ').replaceAll('\t', '').replaceAll('|', ''), {title: t.replaceAll('↵', '\n').replace('|', ''), on: txt(t)})))
 const side = {structure: ['Structure', tree, 'i:structure'], toc: ['TOC', tree, 'i:toc'], bookmarks: ['Bookmarks', tree, 'i:bookmark'],
@@ -239,6 +272,7 @@ const want = cfg.cur
 for (const f of cfg.open || []) { try { const d = add(await api('read', {path: f.path})); d.state = d.state.update({selection: {anchor: Math.min(f.pos || 0, d.state.doc.length)}, scrollIntoView: true}).state } catch {} }
 for (const f of r.recover || []) { const d = f.path && docs.find(d => eq(d.path, f.path)); if (d) { d.state = EditorState.create({doc: f.text, extensions: exts()}); d.dirty = true; d.mtime = f.mtime } else add(f, true) }
 show(docs.find(d => eq(d.path, want)) || docs[0] || null)
+if (cfg.tach && window.dongCuaSo) detach(); else cfg.tach = false
 if (!engineOK) say('Thiếu thư mục tex cạnh chương trình, cần cài lại.', true); else say(r.recover?.length ? 'Đã mở lại phần chưa lưu của lần trước.' : 'Sẵn sàng.')
 setTimeout(() => api('update-check').then(x => { fresh = x; $('#stUp').hidden = !x.newer; $('#stUp').textContent = 'Update ' + x.version }).catch(() => {}), 3000)
-window._t = {view, open, build, pdf, get cur() { return cur }, get result() { return result }, get docs() { return docs }}
+window._t = {view, detach, attach, get bg() { return bg }, get tach() { return tach }, open, build, pdf, get cur() { return cur }, get result() { return result }, get docs() { return docs }}

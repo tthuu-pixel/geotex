@@ -1,5 +1,14 @@
 # Nhật ký thay đổi
 
+## 1.0.2
+
+- Dựng nhanh hơn nhiều với tài liệu dài: F5 chỉ dựng lại file `\input` vừa sửa rồi ghép vào PDF đang xem, bản đủ chạy tiếp ở nền. Tài liệu Toán 7 dài 116 trang: từ khoảng 50 giây mỗi lượt còn khoảng 2 giây (lần dựng đầu tiên vẫn phải chạy cả bài).
+- Hình TikZ nặng đã vẽ một lần thì lần xem nhanh sau lấy lại, không vẽ từ đầu.
+- Nút tách khung PDF ra cửa sổ riêng, đặt được sang màn hình thứ hai.
+- Bấm chuột phải trong PDF có Go to Source, dẫn về đúng dòng trong bài.
+- Gợi ý lệnh ngay từ chữ đầu sau dấu `\`, có cả lệnh và môi trường khai báo trong bài, tên file cho `\input` và `\includegraphics`. Gõ nhầm `/` thay `\` vẫn gợi ý.
+- Hàng nút mới trên thanh công cụ: ex, bt, vd, dạng, lí thuyết, lưu ý, danh sách, chia cột, phương án, lời giải, ẩn hiện đáp án, TikZ, bảng, công thức.
+
 ## 1.0.1
 
 - Bản đầu tiên phát hành trên GitHub.

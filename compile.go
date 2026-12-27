@@ -26,11 +26,13 @@ type compileReq struct {
 	Mode   string `json:"mode"` // fast: 1 lượt, full: đủ lượt, quick: chỉ phần đang soạn
 	Engine string `json:"engine"`
 	Sel    string `json:"sel"`
+	Bg     bool   `json:"bg"` // chạy nền, lần dựng mới được quyền ngắt
 }
 
 var (
 	cmdMu    sync.Mutex
-	curCmd   *exec.Cmd
+	cmds     = map[*exec.Cmd]bool{}
+	inBg     atomic.Bool
 	stopped  atomic.Bool
 	pageNo   atomic.Int64
 	busy     atomic.Bool
@@ -70,8 +72,10 @@ func stopCompile() {
 	stopped.Store(true)
 	cmdMu.Lock()
 	defer cmdMu.Unlock()
-	if curCmd != nil && curCmd.Process != nil {
-		curCmd.Process.Kill()
+	for c := range cmds {
+		if c.Process != nil {
+			c.Process.Kill()
+		}
 	}
 }
 
@@ -90,9 +94,10 @@ func (w *pageWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func runOnce(engine string, pre []string, dir, base string) (string, error) {
-	args := append(append([]string{}, pre...), "-interaction=nonstopmode", "-file-line-error", "-no-shell-escape", "-synctex=1", base+".tex")
-	c := exec.Command(engine, args...)
+var texFlags = []string{"-interaction=nonstopmode", "-file-line-error", "-no-shell-escape", "-synctex=1"}
+
+func runTex(engine string, args []string, dir string, last []string, env string, low bool) (string, error) {
+	c := exec.Command(engine, append(append([]string{}, args...), last...)...)
 	c.Dir = dir
 	for _, e := range os.Environ() {
 		k, _, _ := strings.Cut(strings.ToUpper(e), "=")
@@ -102,23 +107,28 @@ func runOnce(engine string, pre []string, dir, base string) (string, error) {
 		c.Env = append(c.Env, e)
 	}
 	c.Env = append(c.Env, "PATH="+filepath.Dir(engine)+string(os.PathListSeparator)+os.Getenv("PATH"), "max_print_line=10000")
+	if env != "" {
+		c.Env = append(c.Env, env)
+	}
 	pw := &pageWriter{}
 	c.Stdout, c.Stderr = pw, pw
-	hideWindow(c)
+	hideWindow(c, low)
 	cmdMu.Lock()
 	if stopped.Load() {
 		cmdMu.Unlock()
 		return "", errors.New("đã dừng")
 	}
-	curCmd = c
 	err := c.Start()
+	if err == nil {
+		cmds[c] = true
+	}
 	cmdMu.Unlock()
 	if err != nil {
 		return "", err
 	}
 	c.Wait()
 	cmdMu.Lock()
-	curCmd = nil
+	delete(cmds, c)
 	cmdMu.Unlock()
 	return toUTF8(pw.tail), nil
 }
@@ -136,11 +146,31 @@ func auxState(dir, base string) (hash string, marks int) {
 	return string(h.Sum(nil)), marks
 }
 
-func compile(r compileReq) (any, error) {
-	if !busy.CompareAndSwap(false, true) {
-		return nil, errors.New("Đang biên dịch, chờ xong hoặc bấm Dừng.")
+var writing atomic.Value // PDF đang được lượt chạy nền ghi dở
+
+// Trong lúc lượt nền đang ghi, hoặc file bị dở vì máy tắt giữa chừng, thì đưa bản sao của lần trước.
+func heldPdf(p string) string {
+	w, _ := writing.Load().([2]string)
+	b, _ := os.ReadFile(p)
+	if !(w[0] != "" && same(w[0], p)) && bytes.Contains(b[max(0, len(b)-1024):], []byte("%%EOF")) {
+		return ""
 	}
-	defer busy.Store(false)
+	if q := filepath.Join(stateDir(strings.TrimSuffix(p, filepath.Ext(p))+".tex"), "ban.pdf"); mtime(q) != 0 {
+		return q
+	}
+	return ""
+}
+
+func compile(r compileReq) (any, error) {
+	for i := 0; !busy.CompareAndSwap(false, true); i++ {
+		if !inBg.Load() || r.Bg || i > 200 {
+			return nil, errors.New("Đang biên dịch, chờ xong hoặc bấm Dừng.")
+		}
+		stopCompile()
+		time.Sleep(30 * time.Millisecond)
+	}
+	inBg.Store(r.Bg)
+	defer func() { inBg.Store(false); busy.Store(false) }()
 	stopped.Store(false)
 	pageNo.Store(0)
 	engine, pre := enginePath(r.Engine)
@@ -158,6 +188,12 @@ func compile(r compileReq) (any, error) {
 	t0 := time.Now()
 	dir, base := filepath.Dir(r.Main), strings.TrimSuffix(filepath.Base(r.Main), filepath.Ext(r.Main))
 	outDir, quick := dir, r.Mode == "quick" && !same(r.Main, r.File) || r.Mode == "preview"
+	if r.Mode == "parts" {
+		if m := compileParts(r, engine, pre); m != nil {
+			return m, nil
+		}
+		return M{"skip": true}, nil
+	}
 	if quick {
 		sub := "xemnhanh"
 		src, err := "", error(nil)
@@ -201,13 +237,29 @@ func compile(r compileReq) (any, error) {
 	}
 	pdf := filepath.Join(dir, base+".pdf")
 	old := mtime(pdf)
+	if r.Bg {
+		writing.Store([2]string{pdf})
+		defer writing.Store([2]string{})
+	}
 	os.Remove(filepath.Join(dir, base+".log"))
 	maxRun := 4
+	if r.Mode == "once" {
+		maxRun = 1
+	}
+	last, files := []string{base + ".tex"}, map[string]string{}
+	rec := !quick && r.Engine == ""
+	if rec {
+		files = hashFiles(r.Main)
+		if a := recordArgs(r.Main, base); a != nil {
+			last = a
+		}
+	}
+	again := false
 	runs, imported := 0, []string{}
 	var log string
 	for tries := 0; runs < maxRun && tries < 40; tries++ {
 		h0, m0 := auxState(dir, base)
-		out, err := runOnce(engine, pre, dir, base)
+		out, err := runTex(engine, append(append([]string{}, pre...), texFlags...), dir, last, "", r.Bg)
 		if stopped.Load() {
 			break
 		}
@@ -229,6 +281,7 @@ func compile(r compileReq) (any, error) {
 		if strings.Contains(log, "no output PDF file produced") || h0 == h1 || (r.Mode != "full" && m0 == m1) {
 			break
 		}
+		again = runs >= maxRun && r.Mode == "once"
 	}
 	msgs := parseLog(log, dir)
 	if quick {
@@ -241,9 +294,28 @@ func compile(r compileReq) (any, error) {
 	ok := mtime(pdf) != 0 && (mtime(pdf) != old || strings.Contains(log, "Output written on"))
 	if stopped.Load() {
 		ok = false
+		if !quick {
+			restoreState(r.Main, base)
+		}
+	} else if rec && ok {
+		saveState(r.Main, base, files)
+		if !again && r.Bg {
+			makeFormat(r.Main, engine, pre)
+		} else if !again {
+			go func() { // làm khuôn khi máy rảnh
+				time.Sleep(1500 * time.Millisecond)
+				if busy.CompareAndSwap(false, true) {
+					stopped.Store(false)
+					inBg.Store(true)
+					makeFormat(r.Main, engine, pre)
+					inBg.Store(false)
+					busy.Store(false)
+				}
+			}()
+		}
 	}
 	return M{"ok": ok, "stopped": stopped.Load(), "pdf": filepath.Join(outDir, base+".pdf"), "messages": msgs, "log": log,
-		"runs": runs, "ms": time.Since(t0).Milliseconds(), "quick": quick, "imported": imported}, nil
+		"runs": runs, "ms": time.Since(t0).Milliseconds(), "quick": quick, "imported": imported, "again": again}, nil
 }
 
 func moveFile(a, b string) {

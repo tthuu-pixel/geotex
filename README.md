@@ -18,11 +18,12 @@ Khi có bản mới, góc dưới bên phải hiện nút *Update*. Bấm vào �
 
 | Phím | Tác dụng |
 |---|---|
-| F5 | Dựng đủ lượt và xem PDF |
-| F6 | Dựng nhanh một lượt |
+| F5 | Dựng và xem PDF. Tài liệu dài thì chỉ dựng lại file vừa sửa, bản đủ chạy tiếp ở nền |
+| F6 | Như F5 |
 | Shift+F6 | Chỉ dựng file đang soạn |
 | F7 | Đến đúng chỗ đang soạn trong PDF |
-| Bấm đúp trong PDF | Về đúng dòng trong bài |
+| Bấm chuột phải trong PDF | Go to Source: về đúng dòng trong bài (bấm đúp cũng được) |
+| Tab hoặc Enter | Nhận lệnh đang gợi ý |
 | Alt+P | Xem thử đoạn đang chọn |
 | Ctrl+Shift+Down | Đến lỗi kế tiếp |
 
