@@ -148,6 +148,12 @@ func runWindow(url string) {
 	}
 	defer w.Destroy()
 	mainWin = w
+	if f := filepath.Join(dataDir, "ban-da-chay.txt"); version != "" { // vừa lên bản mới: nhắc Windows vẽ lại biểu tượng
+		if b, _ := os.ReadFile(f); string(b) != version {
+			os.WriteFile(f, []byte(version), 0o644)
+			shell32.NewProc("SHChangeNotify").Call(0x08000000, 0, 0, 0)
+		}
+	}
 	mainHwnd = uintptr(w.Window())
 	w.Bind("datTieuDe", func(s string) { w.Dispatch(func() { w.SetTitle(s) }) })
 	w.Bind("dongCuaSo", func() { w.Dispatch(func() { w.Terminate() }) })

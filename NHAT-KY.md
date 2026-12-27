@@ -1,5 +1,10 @@
 # Nhật ký thay đổi
 
+## 1.0.3
+
+- Đóng hết file thì cột Structure, khung PDF và khung thông báo cũng trống theo.
+- Biểu tượng mới, cùng kiểu và cùng màu với GeoInk, GeoLab.
+
 ## 1.0.2
 
 - Dựng nhanh hơn nhiều với tài liệu dài: F5 chỉ dựng lại file `\input` vừa sửa rồi ghép vào PDF đang xem, bản đủ chạy tiếp ở nền. Tài liệu Toán 7 dài 116 trang: từ khoảng 50 giây mỗi lượt còn khoảng 2 giây (lần dựng đầu tiên vẫn phải chạy cả bài).

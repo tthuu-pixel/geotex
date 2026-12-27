@@ -43,7 +43,7 @@ const pushRecover = () => api('recover', docs.filter(d => d.dirty).map(d => ({pa
 function show(d) {
   if (cur) { cur.state = view.state; cur.top = view.scrollDOM.scrollTop }
   cur = d; $('#ed .welcome')?.remove(); view.dom.hidden = !d
-  if (!d) { tabs(); welcome(); pos(); return }
+  if (!d) { closeProject(); tabs(); welcome(); pos(); return }
   view.setState(d.state); view.dispatch({effects: [wrapC.reconfigure(cfg.wrap ? EditorView.lineWrapping : []), numC.reconfigure(nums())]}); requestAnimationFrame(() => { if (cur === d) view.scrollDOM.scrollTop = d.top || 0 })
   view.focus(); tabs(); pos(); markErr(); saveCfg(); pickMain()
 }
@@ -78,13 +78,15 @@ function tabs() { $('#tabs').replaceChildren(...docs.map(d => { const t = h('div
   window.datTieuDe?.((cur ? (cur.path || cur.name) + (cur.dirty ? '*' : '') + ' - ' : '') + 'GeoTex'); document.title = cur ? cur.name : 'GeoTex'; if (typeof bSave !== 'undefined') { bSave.disabled = !cur?.dirty } }
 function welcome() {}
 // ---------- file chính và cây cấu trúc ----------
+// Đóng hết file thì cột bên trái, PDF và thông báo cũng trống, như lúc mới mở
+const closeProject = () => { if (busy || bg) api('stop'); bid++; bg = 0; bgSay(''); say(''); main = ''; cfg.fixed = false; result = null; msgs(); $('#msg').replaceChildren(); $('#log').textContent = ''; pdf.clear(); onPage(() => pdf)(''); if (tach) toXem({t: 'clear'}); drawMain(); bar(); setPanel(panel); saveCfg() }
 const pickMain = tryDo(async () => { const d = cur; if (!cfg.fixed && d?.path) { const m = (await api('findmain', {path: d.path})).main; if (d !== cur || cfg.fixed) return; if (m) setMain(m) } drawMain(); tree() })
 function setMain(m) { if (!eq(m, main)) { main = m; if (!eq(result?.main, m)) { const p = m.replace(/\.[^.\\/]+$/, '.pdf'); result = {main: m, pdf: p, messages: [], segs: []}; showPdf(true); msgs() } } tabs(); drawMain(); getWords() }
 const getWords = () => { clearTimeout(getWords.t); getWords.t = setTimeout(() => main && api('words', {path: main}).then(setWords).catch(() => {}), 300) }
 const drawMain = () => { const e = $('#stRoot'); if (e) { e.textContent = cfg.fixed ? 'Root: ' + base(main) : 'Automatic'; e.title = main } }
 const folded = new Set, opened = new Set; let panel = 'structure'
 const row = (lv, icon, text, o = {}) => { const r = h('div', {className: 'row ' + (o.cls || ''), title: o.title || text}, h('span', {className: 'tw', innerHTML: o.tw || ''}), h('span', {className: 'ic', innerHTML: icon ? svg(icon, 17, 16) : ''}), h('span', {className: 't', textContent: text})); r.style.paddingLeft = lv + 'px'; if (o.on) r.onclick = o.on; if (o.fold) r.firstChild.onclick = e => { e.stopPropagation(); o.fold() }; return r }
-const tree = tryDo(async () => { if (panel === 'structure' || panel === 'toc') { const m = main || cur?.path; if (!m) return $('#sidebox').replaceChildren(); const {tree: t} = await api('project', {path: m}), out = [], toc = panel === 'toc'
+const tree = tryDo(async () => { if (panel === 'structure' || panel === 'toc') { const m = main || cur?.path; if (!m) return $('#sidebox').replaceChildren(); const {tree: t} = await api('project', {path: m}); if (m !== (main || cur?.path)) return; const out = [], toc = panel === 'toc'
   const walk = (n, lv) => { const kids = n.kids || [], k = n.file + '|' + n.kind + '|' + n.title, root = lv === 0, shut = root || toc ? folded.has(k) : n.kind === 'file' ? !opened.has(k) : folded.has(k)
     if (!(toc && n.kind === 'file' && !root)) out.push(row(root ? 1 : 42 + (lv - 1) * 14, n.kind === 'sec' ? 'sec' + Math.min(4, n.level) : root ? 'root' : 'doc', n.title, {cls: (root ? 'root' : '') + (n.miss ? ' miss' : '') + (!root && n.kind === 'file' && eq(n.file, cur?.path) ? ' cur' : ''), title: n.file, tw: kids.length ? svg(shut ? 'right' : 'down', 9) : '', fold: kids.length ? () => { const s = root || toc || n.kind !== 'file' ? folded : opened; s.has(k) ? s.delete(k) : s.add(k); tree() } : null, on: () => tryDo(open)(n.file, n.kind === 'sec' || n.miss ? n.line : 0)}))
     if (!shut) { let b = 9; kids.forEach(c => { if (c.kind === 'sec') b = Math.min(b, c.level) }); kids.forEach(c => walk(c, (toc && n.kind === 'file' && !root ? lv : lv + 1) + (c.kind === 'sec' ? Math.min(3, c.level - b) : 0))) } }
@@ -103,10 +105,10 @@ const build = tryDo(async (mode, sel) => {
   await pickMain()
   if (!main) return say('Chưa có file chính. Mở file có \\documentclass, hoặc dùng Options > Root Document.', true)
   const id = ++bid, whole = mode === 'full' || mode === 'fast', from = result
-  let done = false; const free = () => { if (!done) { done = true; busy = false; clearInterval(tick); bar() } }; busy = true; bg = 0; bgSay(''); bar(); const t0 = Date.now(), tick = setInterval(async () => { const p = await api('poll', {files: {}}).catch(() => 0); if (!done && p) say(`Đang dựng ${mode === 'quick' ? 'phần đang soạn' : base(main)}... ${p.pages ? 'trang ' + p.pages + ', ' : ''}${Math.round((Date.now() - t0) / 1000)} giây`) }, 500)
+  let done = false; const free = () => { if (!done) { done = true; busy = false; clearInterval(tick); bar() } }; busy = true; bg = 0; bgSay(''); bar(); const t0 = Date.now(), tick = setInterval(async () => { const p = await api('poll', {files: {}}).catch(() => 0); if (!done && id === bid && p) say(`Đang dựng ${mode === 'quick' ? 'phần đang soạn' : base(main)}... ${p.pages ? 'trang ' + p.pages + ', ' : ''}${Math.round((Date.now() - t0) / 1000)} giây`) }, 500)
   say('Đang dựng...'); const eng = cfg.engine ? base(cfg.engine) : 'pdflatex.exe', put = (...x) => $('#msg').replaceChildren(...x), run = mode => api('compile', {main, file: cur?.path || main, mode, engine: cfg.engine, sel: sel || ''}); put(`Process started: ${eng} -synctex=1 -interaction=nonstopmode "${base(main).replace(/\.tex$/i, '')}".tex\n\n`)
   try {
-    let r = await run(whole ? 'parts' : mode); if (r.skip) r = await run('once'); free(); const old = result; if (mode !== 'preview') result = {...r, segs: r.segs || [], main}
+    let r = await run(whole ? 'parts' : mode); if (r.skip && id === bid) r = await run('once'); free(); if (id !== bid) return; const old = result; if (mode !== 'preview') result = {...r, segs: r.segs || [], main}
     if (mode === 'preview') { await drawPreview(r); result = old; say(r.ok ? 'Xem thử xong, ' + secs(r.ms) + '.' : 'Đoạn này chưa chạy được: ' + (r.messages[0]?.hint || r.messages[0]?.text || ''), !r.ok); return }
     if (r.parts?.length) $('#msg').append(`Chỉ dựng lại: ${r.parts.join(', ')}\n`)
     const e = report(r)
@@ -116,7 +118,7 @@ const build = tryDo(async (mode, sel) => {
     if (r.segs?.length === 0 && !r.ok) result.pdf = from?.pdf || r.pdf
     if (r.ok || r.segs?.length) { B.classList.remove('nopdf'); await showPdf(); toPdf(true) }
     if (whole && r.again && !r.stopped) finish(id)
-  } finally { free(); tree(); getWords() }
+  } finally { free(); cur && (tree(), getWords()) }
 })
 // Bản đủ (số trang, mục lục, tham chiếu của cả bài) chạy nền; dựng tiếp thì lượt nền này tự dừng.
 async function finish(id) {

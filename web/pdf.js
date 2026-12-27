@@ -31,7 +31,7 @@ export class Pdf {
     this.pages.forEach(p => this.io.observe(p.el)); kill(old); this.on.page(this.current())
     this.fixSizes(g)
   }
-  clear() { this.gen++; this.pages = []; this.box.replaceChildren() }
+  clear() { this.gen++; this.pages = []; this.scale = 0; this.box.replaceChildren() }
   async fixSizes(g) { let ch = false; for (const p of this.pages) { if (g !== this.gen) return; const q = await p.doc.getPage(p.ln).catch(() => null); if (!q || g !== this.gen) return
       const v = q.getViewport({scale: 1}); if (Math.abs(v.width - p.w) > 1 || Math.abs(v.height - p.h) > 1) { p.w = v.width; p.h = v.height; ch = true } } if (ch) this.layout() }
   layout() { if (!this.pages.length) return
