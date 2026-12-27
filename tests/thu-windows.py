@@ -81,7 +81,7 @@ with sync_playwright() as p:
     for lan in (1, 2):
         pg.evaluate('p=>_t.open(p)', b3); pg.wait_for_timeout(500)
         pg.evaluate("()=>_t.view.dispatch({changes:{from:_t.view.state.doc.line(3).from,insert:'Thêm chữ. '}})")
-        pg.evaluate('_t.view.focus()'); pg.keyboard.press('F5'); cho('Đã cập nhật Bài 3|Dựng xong|Không|lỗi'); print('sửa bài 3:', pg.inner_text('#stMsg'))
+        pg.evaluate('document.querySelector("#stMsg").textContent="";_t.view.focus()'); pg.keyboard.press('F5'); cho('Đã cập nhật Bài 3|Dựng xong|Không|lỗi'); print('sửa bài 3:', pg.inner_text('#stMsg'))
         assert 'Đã cập nhật Bài 3' in pg.inner_text('#stMsg'); trang(16); pg.wait_for_timeout(700); pg.screenshot(path=str(anh / f'sua-lan-{lan}.png'))
     # gợi ý lệnh
     pg.evaluate("()=>{const v=_t.view;v.dispatch({selection:{anchor:v.state.doc.length}});v.focus()}")

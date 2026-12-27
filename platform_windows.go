@@ -181,6 +181,11 @@ func runViewer(url string) {
 	defer w.Destroy()
 	hwnd := uintptr(w.Window())
 	save := filepath.Join(dataDir, "cua-so-pdf.json")
+	var wa [4]int32 // lần đầu: nửa phải màn hình
+	if r, _, _ := user32.NewProc("SystemParametersInfoW").Call(0x30, 0, uintptr(unsafe.Pointer(&wa)), 0); r != 0 {
+		half := (wa[2] - wa[0]) / 2
+		user32.NewProc("SetWindowPos").Call(hwnd, 0, uintptr(wa[0]+half), uintptr(wa[1]), uintptr(half), uintptr(wa[3]-wa[1]), 0x4)
+	}
 	var p placement
 	if b, err := os.ReadFile(save); err == nil && json.Unmarshal(b, &p) == nil {
 		x, y := (p.Rect[0]+p.Rect[2])/2, p.Rect[1]+20

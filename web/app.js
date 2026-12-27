@@ -217,7 +217,7 @@ addEventListener('mousedown', e => openMenu && !openMenu.contains(e.target) && s
 const keys = {}, reg = l => l.forEach(i => i && (Array.isArray(i[1]) ? reg(i[1]) : i[1] && (keys[i[1].toLowerCase()] = i[2]))); menu.forEach(([, f]) => reg(f()))
 delete keys.escape
 addEventListener('keydown', e => { if (!$('#modal').hidden) return; const k = [e.ctrlKey && 'ctrl', e.altKey && 'alt', e.shiftKey && 'shift', e.code.startsWith('Key') ? e.code.slice(3) : e.key].filter(Boolean).join('+').toLowerCase()
-  if (k === 'escape') { if (openMenu) { shut(); e.preventDefault() } else if (busy) { stop(); e.preventDefault() } else if (B.classList.contains('pdfbig')) B.classList.remove('pdfbig'); return }
+  if (k === 'escape') { if (document.querySelector('.cm-tooltip-autocomplete')) return; if (openMenu) { shut(); e.preventDefault() } else if (busy) { stop(); e.preventDefault() } else if (B.classList.contains('pdfbig')) B.classList.remove('pdfbig'); return }
   if (['ctrl+c', 'ctrl+v', 'ctrl+x', 'ctrl+a', 'ctrl+z', 'ctrl+y'].includes(k)) return
   if (k === 'ctrl+tab' || k === 'ctrl+shift+tab') { e.preventDefault(); return nextDoc(e.shiftKey ? -1 : 1)() }
   if (k === 'ctrl+p' || k === 'f12') return e.preventDefault()
