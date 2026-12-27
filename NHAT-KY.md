@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## 1.0.4
+
+- Biểu tượng mới: chữ TeX, chữ E vàng, chữ X hai nét đan nhau.
+
 ## 1.0.3
 
 - Đóng hết file thì cột Structure, khung PDF và khung thông báo cũng trống theo.
